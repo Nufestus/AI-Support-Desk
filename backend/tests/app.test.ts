@@ -36,7 +36,7 @@ describe('Error handler', () => {
   })
 
   test('It should respond with 400 for malformed JSON', async () => {
-    const response = await request.post('/v1/user').set('Content-Type', 'application/json').send('{bad')
+    const response = await request.post('/api/user').set('Content-Type', 'application/json').send('{bad')
     expect(response.status).toBe(400)
   })
 })

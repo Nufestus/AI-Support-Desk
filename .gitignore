@@ -4,5 +4,7 @@ dist/
 .env
 *.DS_Store
 
+.env
 build
 build/Release
+backend/src/generated/prisma/

@@ -1,0 +1,10 @@
+services:
+  backend:
+    environment:
+      NODE_ENV: development
+    volumes:
+      - ./backend/src:/app/src
+      - ./backend/prisma:/app/prisma
+      - ./backend/prisma7.config.ts:/app/prisma7.config.ts:ro
+      - ./backend/tsconfig.json:/app/tsconfig.json:ro
+    command: ["sh", "-c", "npm run db:generate && exec ./node_modules/.bin/tsx watch src/server.ts"]
