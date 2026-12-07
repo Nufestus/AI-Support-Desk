@@ -15,7 +15,7 @@
     "lint:fix": "eslint . --fix",
     "build": "tsc -p .",
     "prettier:fix": "prettier --write \"{src,tests}/**/*.ts\"",
-    "prepare": "husky"
+    "prepare": "cd .. && husky"
   },
   "lint-staged": {
     "*.ts": [
