@@ -4,16 +4,16 @@ import prettierRecommended from 'eslint-plugin-prettier/recommended'
 import globals from 'globals'
 
 export default tseslint.config(
-  { ignores: ['node_modules', 'dist', 'coverage', 'bin', 'src/generated/prisma'] },
-  js.configs.recommended,
-  tseslint.configs.recommended,
-  prettierRecommended,
-  {
-    languageOptions: {
-      globals: globals.node,
-    },
-    rules: {
-      '@typescript-eslint/no-unused-vars': 'error',
-    },
-  },
+	{ ignores: ['node_modules', 'dist', 'coverage', 'bin', 'src/generated/prisma'] },
+	js.configs.recommended,
+	tseslint.configs.recommended,
+	prettierRecommended,
+	{
+		languageOptions: {
+			globals: globals.node,
+		},
+		rules: {
+			'@typescript-eslint/no-unused-vars': 'error',
+		},
+	},
 )

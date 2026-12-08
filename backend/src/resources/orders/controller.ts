@@ -1,71 +1,100 @@
-import { NextFunction, Request, Response } from 'express'
-import { prisma } from '../../services/db'
+import { Request, Response } from 'express'
 import AppError from '../../common/appError'
 import { orderRepository } from './repository'
 import * as zd from './schema'
 
 export const orderController = {
+	async getByNumber(req: Request, res: Response) {
+		const result = zd.getByNumberSchema.safeParse(req.params)
 
-  	async getByNumber(req: Request, res: Response) {
-		const Data = zd.getByNumberSchema.safeParse(req.params)
-		if (!Data.success) {
-			throw new AppError(400, 'Invalid request parameters');
+		if (!result.success) {
+			throw new AppError(400, 'Invalid request parameters')
 		}
 
-		const orderNumber = Data.data.orderNumber;
+		const orderNumber = result.data.orderNumber
 
-		const order = await orderRepository.getByNumber(orderNumber);
+		const order = await orderRepository.getByNumber(orderNumber, req.user!.id)
+
 		if (!order) {
-			throw new AppError(404, 'Order not found');
+			throw new AppError(404, 'Order not found')
 		}
 
-		res.status(200).json(order);
-  	},
+		res.status(200).json(order)
+	},
+
+	async getById(req: Request, res: Response) {
+		const result = zd.getByIdSchema.safeParse(req.params)
+
+		if (!result.success) {
+			throw new AppError(400, 'Invalid request parameters')
+		}
+
+		const orderId = result.data.orderId
+
+		const order = await orderRepository.getById(orderId, req.user!.id)
+
+		if (!order) {
+			throw new AppError(404, 'Order not found')
+		}
+
+		res.status(200).json(order)
+	},
 
 	async createOrder(req: Request, res: Response) {
-		const Data = zd.createOrderSchema.safeParse(req.body)
-		if (!Data.success) {
-			throw new AppError(400, 'Invalid request body');
+		const result = zd.createOrderSchema.safeParse(req.body)
+
+		if (!result.success) {
+			throw new AppError(400, 'Invalid request body')
 		}
 
-		const newOrder = await orderRepository.createOrder(Data.data);
+		const newOrder = await orderRepository.createOrder({ ...result.data, ownerId: req.user!.id })
+
 		if (!newOrder) {
-			throw new AppError(500, 'Failed to create order');
+			throw new AppError(500, 'Failed to create order')
 		}
 
-		res.status(201).json(newOrder);
+		res.status(201).json(newOrder)
 	},
 
 	async updateOrder(req: Request, res: Response) {
-		const Data = zd.updateOrderSchema.safeParse(req)
-		if (!Data.success) {
-			throw new AppError(400, 'Invalid request body');
+		const result = zd.updateOrderSchema.safeParse({ params: req.params, body: req.body })
+
+		if (!result.success) {
+			throw new AppError(400, 'Invalid request body')
 		}
 
-		const updatedOrder = await orderRepository.updateOrder(Data.data);
+		const updatedOrder = await orderRepository.updateOrder(result.data, req.user!.id)
+
 		if (!updatedOrder) {
-			throw new AppError(404, 'Order not found');
+			throw new AppError(404, 'Order not found')
 		}
 
-		res.status(200).json(updatedOrder);
+		res.status(200).json(updatedOrder)
 	},
-	
+
 	async deleteOrder(req: Request, res: Response) {
-		const Data = zd.deleteOrderSchema.safeParse(req.params)
-		if (!Data.success) {
-			throw new AppError(400, 'Invalid request parameters');
+		const result = zd.deleteOrderSchema.safeParse(req.params)
+
+		if (!result.success) {
+			throw new AppError(400, 'Invalid request parameters')
 		}
 
-		const deletedOrder = await orderRepository.deleteOrder(Data.data.orderId);
+		const deletedOrder = await orderRepository.deleteOrder(result.data.orderNumber, req.user!.id)
+
 		if (!deletedOrder) {
-			throw new AppError(404, 'Order not found');
+			throw new AppError(404, 'Order not found')
 		}
 
-		res.status(200).json({ message: 'Order deleted successfully' });
+		res.status(200).json({ message: 'Order deleted successfully' })
 	},
 
 	async getAllOrders(req: Request, res: Response) {
-		const orders = await prisma.order.findMany();
-		res.status(200).json(orders);
-	}
+		const orders = await orderRepository.getAllOrders(req.user!.id)
+
+		if (!orders) {
+			throw new AppError(404, 'No orders found')
+		}
+
+		res.status(200).json(orders)
+	},
 }
