@@ -38,3 +38,19 @@ The `authenticate` middleware in `backend/src/middlewares/authentication.ts` rej
 For browser requests use `fetch(url, { credentials: 'include', ... })`. Configure `CORS_ORIGINS` as a comma-separated list of your frontend origins; untrusted origins are rejected on state-changing requests. Compose defaults to local HTTP with `COOKIE_SECURE=false`; set it to `true` when serving over HTTPS and update the origins for your deployment. Direct backend execution defaults to Secure cookies in production unless explicitly overridden.
 
 Rebuild with `make up` to apply the database migration automatically, or run `npm run db:deploy` in `backend/` with a reachable `DATABASE_URL`. Existing users and orders are preserved; seeded users without email/password credentials cannot sign in. Register a new account to authenticate.
+
+## AI chat
+
+All `/api/ai-chat` routes require a session cookie and use `req.user.id` to check conversation ownership.
+
+| Method | Endpoint | Behavior |
+| --- | --- | --- |
+| POST | `/api/ai-chat/new-conversation` | Creates a conversation for the signed-in user; no body required |
+| GET | `/api/ai-chat/get-conversations` | Lists the user's conversations, newest first |
+| GET | `/api/ai-chat/get-conversation/:conversationId` | Returns an owned conversation and its messages in chronological order |
+| POST | `/api/ai-chat/conversation/:conversationId/messages` | Saves `{ "role": "user", "content": "Where is my order?" }`; role accepts `user` or `assistant` |
+| DELETE | `/api/ai-chat/conversation/:conversationId/messages/:messageId` | Deletes a message from an owned conversation; returns 204 |
+
+Chat controllers catch errors and forward them to the global error handler. Invalid input returns 400, inaccessible message operations return 403, and missing conversations or messages return 404. Unexpected database errors return a generic 500 response.
+
+The chat migration adds `Conversation` and `Message` tables, including message roles. Apply it with `npm run db:deploy` in `backend/` using a reachable `DATABASE_URL`, or rebuild the Compose backend so its startup command applies pending migrations.

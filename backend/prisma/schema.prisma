@@ -15,6 +15,7 @@ model User {
   passwordHash String?
   sessions Session[]
   orders Order[]
+  conversations Conversation[]
 }
 
 model Session {
@@ -35,4 +36,22 @@ model Order {
   ownerId String
 
   contents String @map("Contents")
+}
+
+model Conversation {
+  id String @id @default(uuid(7))
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  messages Message[]
+}
+
+model Message {
+  id String @id @default(uuid(7))
+  conversationId String
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  role String @default("user")
+  content String @map("Content")
+  timestamp DateTime @default(now()) @map("Timestamp")
 }
