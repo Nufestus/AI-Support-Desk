@@ -9,7 +9,23 @@ export const getByIdSchema = z.object({
 })
 
 export const createOrderSchema = z.object({
-	contents: z.string().max(1000),
+	price: z.number().positive(),
+	contents: z.array(
+		z.object({
+			name: z.string().max(100),
+			quantity: z.number().positive(),
+		}),
+	),
+})
+
+export const addContentToOrderSchema = z.object({
+	params: z.object({
+		orderNumber: z.string().regex(/^\d+$/, 'Order number must be a numeric string'),
+	}),
+	body: z.object({
+		name: z.string().max(100),
+		quantity: z.number().positive(),
+	}),
 })
 
 export const updateOrderSchema = z.object({
@@ -17,7 +33,12 @@ export const updateOrderSchema = z.object({
 		orderNumber: z.string().regex(/^\d+$/, 'Order number must be a numeric string'),
 	}),
 	body: z.object({
-		contents: z.string().max(1000),
+		contents: z.array(
+			z.object({
+				name: z.string().max(100),
+				quantity: z.number().positive(),
+			}),
+		),
 	}),
 })
 

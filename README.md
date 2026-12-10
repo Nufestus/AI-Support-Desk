@@ -1,56 +1,161 @@
 # AI Support Desk
 
-This repository has two independent npm projects:
+**Status: Work in progress — this project is still under development and is not finished.**
 
-| Directory | App | Development command |
-| --- | --- | --- |
-| `backend/` | Express API with TypeScript, PostgreSQL, and Prisma | `cd backend && npm run dev` |
-| `frontend/` | Next.js app with TypeScript and the App Router | `cd frontend && npm run dev` |
+AI Support Desk is a full-stack customer support application for viewing orders and managing support conversations. The interface is branded **Relay**. The goal is to bring order information and an AI-powered support assistant into one place, so customers can find answers without switching between separate tools.
 
-Install dependencies separately with `npm ci` in each directory. The frontend runs at `http://localhost:3000` and the backend defaults to `http://localhost:8000`. To start the backend, copy `backend/.env.example` to `backend/.env`, set `DATABASE_URL` to a reachable PostgreSQL database, and run `npm run db:migrate` in `backend/`. The backend tests do not require PostgreSQL.
+The current implementation includes account authentication, order browsing, and persistent conversation history. **AI-generated responses are not implemented yet:** the chat currently saves and displays messages, but does not call an AI model or automatically answer questions.
 
-Run `npm run lint` and `npm run build` from each app directory. Run `npm test` in `backend/` for the API tests.
+## Current Features
 
-The frontend is a fresh Next.js scaffold; it does not yet call the backend. Repository level Git hooks and CI configuration live in `.husky/` and `.github/`.
+- **Accounts and sessions:** Register, log in, view the signed-in account, log out, and revoke all account sessions through the API.
+- **Orders dashboard:** Browse orders with search, status and date filters, and pagination.
+- **Order details:** Open an individual order to inspect its information.
+- **Order API:** Create, retrieve, update, and delete orders belonging to the authenticated user.
+- **Support conversations:** Create conversations, switch between previous conversations, and save messages. The backend also supports deleting individual messages.
+- **Profile overview:** Display the authenticated user's name and email.
+- **Access control:** Order and conversation endpoints scope access to the signed-in user.
 
-## Docker Compose
+## What Is Still Unfinished
 
-Copy `.env.example` to `.env`, then set `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB`. Keep these values in sync with the credentials and database name in the root `DATABASE_URL`. Run `make up` (or `docker compose up --build -d`) to build and start Nginx, the frontend, the backend, and PostgreSQL. Open `http://localhost:8080` for the frontend and use `http://localhost:8080/api/...` for backend routes through Nginx. The backend is also available directly at `http://localhost:8000`, with its health check at `/` and API routes at `/api/...`. Its published port is bound to the host loopback interface. Set `NGINX_PORT` or `BACKEND_PORT` in `.env` to change the respective host port. The backend applies pending Prisma migrations when it starts.
+- Connecting an AI provider to generate assistant responses.
+- Giving the assistant access to relevant order information when answering questions.
+- Profile editing, password changes, and shipping-address management.
+- Completing and validating the full customer support workflow.
 
-Run `make logs` to follow container logs, `make ps` to see service status, and `make down` to stop the stack. `make db` starts only PostgreSQL. Database data persists in the `postgres_data` volume when the stack is stopped.
+Features, database models, and API behavior may change as development continues.
 
-The root `DATABASE_URL` uses `postgres` as the host for containers on the Compose network. PostgreSQL and the frontend have no direct host ports. To run the backend directly on your machine, provide a separate PostgreSQL URL reachable from the host in `backend/.env`.
+## Technology Stack
 
-## Authentication
+| Layer | Technologies |
+| --- | --- |
+| Frontend | Next.js App Router, React, TypeScript, Tailwind CSS |
+| Backend | Node.js, Express, TypeScript |
+| Database | PostgreSQL, Prisma ORM |
+| Validation and logging | Zod, Pino |
+| Authentication | Cookie-based sessions, scrypt password hashing |
+| Infrastructure | Docker, Docker Compose, Nginx |
+| Backend tests | Vitest, Supertest |
 
-Auth endpoints return public user fields (`id`, `name`, `email`). Register and login issue an HttpOnly, SameSite=Lax `session` cookie; passwords are hashed with scrypt and PostgreSQL stores only a SHA-256 hash of each random session token. Cookies last for the browser session, with a server-side expiry of seven days. Login rotates the current browser's session.
+## How It Fits Together
 
-| Method | Endpoint | Body / behavior |
-| --- | --- | --- |
-| POST | `/api/auth/register` | `{ "username": "alice", "email": "alice@example.com", "password": "a-long-password" }`; registers and signs in |
-| POST | `/api/auth/login` | `{ "email": "alice@example.com", "password": "a-long-password" }` |
-| GET | `/api/auth/me` | Returns the signed-in user; requires a valid cookie |
-| POST | `/api/auth/logout` | Revokes the current session and clears the cookie; no body required |
-| POST | `/api/auth/logout-all` | Revokes every session belonging to the signed-in user |
+The Next.js frontend calls the Express REST API through `/api` routes. The backend handles authentication, validates requests, checks resource ownership, and uses Prisma to read and write PostgreSQL data.
 
-The `authenticate` middleware in `backend/src/middlewares/authentication.ts` rejects missing or expired sessions with 401 and sets the typed `req.user` object (`id`, `name`, `email`) before calling the next handler. All `/api/order` routes require authentication, filter by `req.user.id`, and assign new orders to that user regardless of any client-supplied `ownerId`. Lookup by UUID uses `/api/order/id/:orderId`; numeric lookup remains `/api/order/:orderNumber`.
+The main data models are users, sessions, orders, order contents, conversations, and messages. Conversations belong to users, and messages belong to conversations. Orders also belong to individual users.
 
-For browser requests use `fetch(url, { credentials: 'include', ... })`. Configure `CORS_ORIGINS` as a comma-separated list of your frontend origins; untrusted origins are rejected on state-changing requests. Compose defaults to local HTTP with `COOKIE_SECURE=false`; set it to `true` when serving over HTTPS and update the origins for your deployment. Direct backend execution defaults to Secure cookies in production unless explicitly overridden.
+In Docker Compose, Nginx provides a single entry point for the frontend and API. PostgreSQL data persists in a named Docker volume. The backend applies pending database migrations when its container starts.
 
-Rebuild with `make up` to apply the database migration automatically, or run `npm run db:deploy` in `backend/` with a reachable `DATABASE_URL`. Existing users and orders are preserved; seeded users without email/password credentials cannot sign in. Register a new account to authenticate.
+## Project Structure
 
-## AI chat
+```text
+AI-SupportDesk/
+├── frontend/                 # Next.js application
+│   └── src/
+│       ├── app/              # Login, registration, orders, assistant, profile
+│       ├── components/       # Interface and interactive features
+│       └── lib/              # Shared API client
+├── backend/
+│   ├── src/
+│   │   ├── resources/        # Authentication, orders, and chat endpoints
+│   │   ├── middlewares/      # Authentication, security, and error handling
+│   │   └── services/         # Database, passwords, and sessions
+│   ├── prisma/               # Database schema and migrations
+│   └── tests/                # API tests
+├── nginx/                    # Reverse proxy configuration
+├── docker-compose.yml        # Full application stack
+└── docker-compose.dev.yml    # Backend development override
+```
 
-All `/api/ai-chat` routes require a session cookie and use `req.user.id` to check conversation ownership.
+## Run with Docker Compose
 
-| Method | Endpoint | Behavior |
-| --- | --- | --- |
-| POST | `/api/ai-chat/new-conversation` | Creates a conversation for the signed-in user; no body required |
-| GET | `/api/ai-chat/get-conversations` | Lists the user's conversations, newest first |
-| GET | `/api/ai-chat/get-conversation/:conversationId` | Returns an owned conversation and its messages in chronological order |
-| POST | `/api/ai-chat/conversation/:conversationId/messages` | Saves `{ "role": "user", "content": "Where is my order?" }`; role accepts `user` or `assistant` |
-| DELETE | `/api/ai-chat/conversation/:conversationId/messages/:messageId` | Deletes a message from an owned conversation; returns 204 |
+Requires Docker with Docker Compose. Make is optional.
 
-Chat controllers catch errors and forward them to the global error handler. Invalid input returns 400, inaccessible message operations return 403, and missing conversations or messages return 404. Unexpected database errors return a generic 500 response.
+1. Copy the example configuration:
 
-The chat migration adds `Conversation` and `Message` tables, including message roles. Apply it with `npm run db:deploy` in `backend/` using a reachable `DATABASE_URL`, or rebuild the Compose backend so its startup command applies pending migrations.
+   ```sh
+   cp .env.example .env
+   ```
+
+2. Set your PostgreSQL credentials in `.env`. Keep `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` consistent with `DATABASE_URL`. For the Compose network, the database host is `postgres`.
+
+3. Build and start the application:
+
+   ```sh
+   docker compose up --build -d
+   ```
+
+4. Open **http://localhost:8080** and register an account.
+
+The API is available through `http://localhost:8080/api/...` and directly at `http://localhost:8000/api/...`. The backend health check is `GET http://localhost:8000/`.
+
+Useful commands:
+
+| Command | Purpose |
+| --- | --- |
+| `make up` | Build and start the stack |
+| `make logs` | Follow container logs |
+| `make ps` | Show service status |
+| `make down` | Stop the stack |
+| `make db` | Start only PostgreSQL |
+
+Stopping the stack preserves the database volume. Host ports can be changed with `NGINX_PORT` and `BACKEND_PORT` in `.env`.
+
+## Local Development
+
+Requires Node.js **22.13 or newer**, npm, and a reachable PostgreSQL instance. The frontend and backend are separate npm projects.
+
+For the backend:
+
+```sh
+cd backend
+npm ci
+cp .env.example .env
+# Set DATABASE_URL to your reachable PostgreSQL database.
+npm run db:deploy
+npm run dev:local
+```
+
+The backend defaults to port **8000**. Use `npm run db:migrate` when creating migrations during schema development. The backend's `npm run dev` script starts the Docker development stack; `dev:local` runs the API directly on your machine.
+
+In another terminal, start the frontend:
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+Open **http://localhost:3000**. Next.js forwards `/api` requests to `http://127.0.0.1:8000` by default. Set `BACKEND_URL` when using a different backend address.
+
+The Compose database does not publish a host port by default. Running the backend directly requires a PostgreSQL instance accessible from your machine.
+
+## API Overview
+
+| Route group | Purpose |
+| --- | --- |
+| `/api/auth` | Registration, login, current user, and logout |
+| `/api/order` | Authenticated order listing, lookup, creation, updates, and deletion |
+| `/api/ai-chat` | Authenticated conversation history and message persistence |
+
+Authentication uses an HttpOnly, SameSite=Lax session cookie. Passwords are hashed with scrypt, and session tokens are stored as hashes. Browser requests include credentials; allowed origins are configured through `CORS_ORIGINS`. Set `COOKIE_SECURE=true` when serving over HTTPS.
+
+## Development Checks
+
+```sh
+# Backend
+cd backend
+npm test
+npm run lint
+npm run build
+
+# Frontend, from the repository root
+cd frontend
+npm run lint
+npm run build
+```
+
+The backend API tests use mocked database access and do not require a running PostgreSQL server. These checks do not imply that the unfinished AI workflow is complete.
+
+## License
+
+[MIT](LICENSE)

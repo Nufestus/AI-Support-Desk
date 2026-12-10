@@ -1,10 +1,14 @@
-import type { NextConfig } from "next";
+import type { NextConfig } from 'next'
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
-  output: "standalone",
-};
+	async rewrites() {
+		const backendUrl = process.env.BACKEND_URL || 'http://127.0.0.1:8000'
 
-export default nextConfig;
+		return [{ source: '/api/:path*', destination: `${backendUrl}/api/:path*` }]
+	},
+	cacheComponents: true,
+	partialPrefetching: true,
+	output: 'standalone',
+}
+
+export default nextConfig

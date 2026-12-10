@@ -56,6 +56,24 @@ export const orderController = {
 		res.status(201).json(newOrder)
 	},
 
+	async addContentToOrder(req: Request, res: Response) {
+		const result = zd.addContentToOrderSchema.safeParse({ params: req.params, body: req.body })
+		if (!result.success) {
+			throw new AppError(400, 'Invalid request body or parameters')
+		}
+
+		const updatedOrder = await orderRepository.addContentToOrder(result.data.params.orderNumber, {
+			name: result.data.body.name,
+			quantity: result.data.body.quantity,
+		})
+
+		if (!updatedOrder) {
+			throw new AppError(404, 'Order not found')
+		}
+
+		res.status(200).json(updatedOrder)
+	},
+
 	async updateOrder(req: Request, res: Response) {
 		const result = zd.updateOrderSchema.safeParse({ params: req.params, body: req.body })
 

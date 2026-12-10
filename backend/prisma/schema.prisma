@@ -8,11 +8,20 @@ datasource db {
   provider = "postgresql"
 }
 
+enum OrderStatus {
+  PENDING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
 model User {
   id   String @id @default(uuid(7))
+
   name String @unique
   email String? @unique
   passwordHash String?
+
   sessions Session[]
   orders Order[]
   conversations Conversation[]
@@ -35,7 +44,24 @@ model Order {
   owner   User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   ownerId String
 
-  contents String @map("Contents")
+  trackingNumber String @unique @default(uuid(7)) @map("tracking_number")
+  price Float @map("Price")
+
+  dateCreated DateTime @default(now()) @map("Date_Created")
+  dateUpdated DateTime @updatedAt @map("Date_Updated")
+
+  status OrderStatus @default(PENDING) @map("Status")
+
+  contents Content[]
+}
+
+model Content {
+  id String @id @default(uuid(7))
+  orderId String
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  name String @map("Name")
+  quantity Int @map("Quantity")
 }
 
 model Conversation {

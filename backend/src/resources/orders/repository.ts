@@ -4,25 +4,43 @@ import { updateOrderSchema } from './schema'
 
 export const orderRepository = {
 	async getByNumber(orderNumber: string, ownerId: string) {
-		return prisma.order.findUnique({
+		return await prisma.order.findUnique({
 			where: { orderNumber: Number(orderNumber), ownerId },
 		})
 	},
 
 	async getById(orderId: string, ownerId: string) {
-		return prisma.order.findUnique({
+		return await prisma.order.findUnique({
 			where: { id: orderId, ownerId },
 		})
 	},
 
 	async getAllOrders(ownerId: string) {
-		return prisma.order.findMany({
+		return await prisma.order.findMany({
 			where: { ownerId },
 		})
 	},
 
-	async createOrder(data: { contents: string; ownerId: string }) {
-		return prisma.order.create({ data })
+	async createOrder(data: { price: number; ownerId: string }) {
+		return await prisma.order.create({ data })
+	},
+
+	async addContentToOrder(orderNumber: string, content: { name: string; quantity: number }) {
+		const order = await prisma.order.findUnique({
+			where: { orderNumber: Number(orderNumber) },
+		})
+
+		if (!order) {
+			return null
+		}
+
+		return prisma.content.create({
+			data: {
+				orderId: order.id,
+				name: content.name,
+				quantity: content.quantity,
+			},
+		})
 	},
 
 	async updateOrder(data: z.infer<typeof updateOrderSchema>, ownerId: string) {
