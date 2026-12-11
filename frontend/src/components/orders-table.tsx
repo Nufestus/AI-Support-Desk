@@ -6,6 +6,16 @@ import { fetchWithAuth, type Order } from '@/lib/api'
 import Icon from './icon'
 import StatusBadge from './status-badge'
 
+function getProduct(order: Order) {
+	if (typeof order.contents === 'string') return order.contents
+	if (order.contents?.length) return order.contents.map((item) => item.name).join(', ')
+	return 'Item details unavailable'
+}
+
+function getStatus(order: Order) {
+	return order.status ? order.status[0] + order.status.slice(1).toLowerCase() : 'Unknown'
+}
+
 export default function OrdersTable() {
 	const [orders, setOrders] = useState<Order[]>([])
 	const [loading, setLoading] = useState(true)
@@ -19,11 +29,9 @@ export default function OrdersTable() {
 
 	useEffect(() => {
 		const controller = new AbortController()
-
 		async function loadOrders() {
 			try {
-				const orders = await fetchWithAuth<Order[]>('/order', { signal: controller.signal })
-				setOrders(orders)
+				setOrders(await fetchWithAuth<Order[]>('/order', { signal: controller.signal }))
 				setError('')
 			} catch (error) {
 				if (controller.signal.aborted) return
@@ -32,25 +40,17 @@ export default function OrdersTable() {
 				if (!controller.signal.aborted) setLoading(false)
 			}
 		}
-
 		void loadOrders()
-
 		return () => controller.abort()
 	}, [retry])
 
-	function getProduct(order: Order) {
-		if (typeof order.contents === 'string') return order.contents
-		if (order.contents?.length) return order.contents.map((item) => item.name).join(', ')
-
-		return 'Order items not provided'
+	function clearFilters() {
+		setSearch('')
+		setStatus('All statuses')
+		setDate('Any date')
+		setPage(1)
 	}
-
-	function getStatus(order: Order) {
-		if (!order.status) return 'Unknown'
-
-		return order.status[0] + order.status.slice(1).toLowerCase()
-	}
-
+	const hasFilters = Boolean(search || status !== 'All statuses' || date !== 'Any date')
 	const filteredOrders = orders.filter((order) => {
 		const matchesSearch = `${order.orderNumber} ${getProduct(order)}`
 			.toLowerCase()
@@ -61,32 +61,32 @@ export default function OrdersTable() {
 			Boolean(
 				order.dateCreated && dateRangeEnd - new Date(order.dateCreated).getTime() <= 30 * 24 * 60 * 60 * 1000,
 			)
-
 		return matchesSearch && matchesStatus && matchesDate
 	})
-
 	const totalPages = Math.max(1, Math.ceil(filteredOrders.length / 8))
-	const visibleOrders = filteredOrders.slice((page - 1) * 8, page * 8)
-	const pageNumbers = [1, 2, 3, page, totalPages].filter(
-		(number, index, values) => number <= totalPages && values.indexOf(number) === index,
-	)
+	const currentPage = Math.min(page, totalPages)
+	const visibleOrders = filteredOrders.slice((currentPage - 1) * 8, currentPage * 8)
 
 	return (
 		<>
 			<div className="page-heading orders-heading">
 				<div>
 					<h1>Orders</h1>
-					<p>Search, track, and manage your recent orders.</p>
 				</div>
-				<span className="count-badge">{orders.length} total orders</span>
+				{!loading && !error && (
+					<p className="order-count">
+						{orders.length} {orders.length === 1 ? 'order' : 'orders'}
+					</p>
+				)}
 			</div>
-			<section className="card orders-card" aria-label="Orders">
+			<section className="orders-section" aria-label="Order history">
 				<div className="table-filters">
 					<label className="search-field">
-						<Icon name="search" />
+						<Icon name="search" size={18} />
+						<span className="sr-only">Search orders</span>
 						<input
-							aria-label="Search orders"
-							placeholder="Search by order ID or product name"
+							type="search"
+							placeholder="Search by order or item"
 							value={search}
 							onChange={(event) => {
 								setSearch(event.target.value)
@@ -94,10 +94,9 @@ export default function OrdersTable() {
 							}}
 						/>
 					</label>
-
 					<div className="filter-group">
 						<label className="select-field">
-							<Icon name="filter" />
+							<span>Status</span>
 							<select
 								aria-label="Order status"
 								value={status}
@@ -106,16 +105,14 @@ export default function OrdersTable() {
 									setPage(1)
 								}}
 							>
-								{['All statuses', 'Shipped', 'Delivered', 'Processing', 'Pending', 'Cancelled'].map(
-									(value) => (
-										<option key={value}>{value}</option>
-									),
-								)}
+								{['All statuses', 'Shipped', 'Delivered', 'Pending', 'Cancelled'].map((value) => (
+									<option key={value}>{value}</option>
+								))}
 							</select>
-							<Icon name="chevron" size={14} />
+							<Icon name="chevron" size={15} />
 						</label>
 						<label className="select-field">
-							<Icon name="calendar" />
+							<span>Date</span>
 							<select
 								aria-label="Order date"
 								value={date}
@@ -127,92 +124,143 @@ export default function OrdersTable() {
 								<option>Any date</option>
 								<option>Last 30 days</option>
 							</select>
-							<Icon name="chevron" size={14} />
+							<Icon name="chevron" size={15} />
 						</label>
 					</div>
 				</div>
-
-				<div className="order-grid table-head" aria-hidden="true">
-					<span>Order ID</span>
-					<span>Product</span>
-					<span>Order date</span>
-					<span>Total</span>
-					<span>Status</span>
-					<span>Action</span>
-				</div>
-
-				{visibleOrders.map((order) => (
-					<article className="order-grid order-row" key={order.id}>
-						<Link href={`/orders/${order.orderNumber}`} className="order-number">
-							#{order.orderNumber}
-						</Link>
-						<span className="order-product">{getProduct(order)}</span>
-						<span className="order-date">
-							{order.dateCreated
-								? new Date(order.dateCreated).toLocaleDateString('en-US', {
-										month: 'short',
-										day: 'numeric',
-										year: 'numeric',
-									})
-								: 'Not provided'}
+				{hasFilters && (
+					<div className="filter-summary">
+						<span>
+							{filteredOrders.length} {filteredOrders.length === 1 ? 'match' : 'matches'}
 						</span>
-						<strong className="order-total">
-							{order.price == null ? '—' : `$${order.price.toFixed(2)}`}
-						</strong>
-						<div className="order-status">
-							<StatusBadge status={getStatus(order)} />
-						</div>
-						<Link href={`/orders/${order.orderNumber}`} className="button order-action">
-							View details
-						</Link>
-					</article>
-				))}
-
-				{loading && (
-					<p className="empty-state" role="status">
-						Loading your orders…
-					</p>
-				)}
-				{error && (
-					<div className="empty-state" role="alert">
-						<p>{error}</p>
-						<button className="button" onClick={() => setRetry(retry + 1)}>
-							Try again
+						<button type="button" className="text-button" onClick={clearFilters}>
+							Clear filters
 						</button>
 					</div>
 				)}
-				{!loading && !error && visibleOrders.length === 0 && (
-					<p className="empty-state">
-						{orders.length === 0 ? 'You do not have any orders yet.' : 'No orders match your search.'}
-					</p>
+				{loading ? (
+					<div className="empty-state" role="status">
+						<p>Loading your orders…</p>
+					</div>
+				) : error ? (
+					<div className="empty-state" role="alert">
+						<h2>Orders couldn’t be loaded</h2>
+						<p>{error}</p>
+						<button
+							className="button"
+							onClick={() => {
+								setLoading(true)
+								setRetry(retry + 1)
+							}}
+						>
+							Try again
+						</button>
+					</div>
+				) : visibleOrders.length === 0 ? (
+					<div className="empty-state">
+						<h2>{orders.length === 0 ? 'No orders yet' : 'No matching orders'}</h2>
+						<p>
+							{orders.length === 0
+								? 'Your orders will appear here when they’re added to your account.'
+								: 'Try another order number, item, or filter.'}
+						</p>
+					</div>
+				) : (
+					<table className="orders-table">
+						<caption className="sr-only">Your orders</caption>
+						<thead>
+							<tr>
+								<th scope="col">Order</th>
+								<th scope="col">Items</th>
+								<th scope="col">Placed</th>
+								<th scope="col">Total</th>
+								<th scope="col">Status</th>
+								<th scope="col">
+									<span className="sr-only">Details</span>
+								</th>
+							</tr>
+						</thead>
+						<tbody>
+							{visibleOrders.map((order) => (
+								<tr key={order.id}>
+									<td className="order-reference">
+										<Link href={`/orders/${order.orderNumber}`}>#{order.orderNumber}</Link>
+									</td>
+									<td className="order-product">{getProduct(order)}</td>
+									<td className="order-date">
+										{order.dateCreated ? (
+											<time dateTime={order.dateCreated}>
+												{new Date(order.dateCreated).toLocaleDateString('en-US', {
+													month: 'short',
+													day: 'numeric',
+													year: 'numeric',
+												})}
+											</time>
+										) : (
+											'Not provided'
+										)}
+									</td>
+									<td className="order-total">
+										{order.price == null ? '—' : `$${order.price.toFixed(2)}`}
+									</td>
+									<td className="order-status">
+										<StatusBadge status={getStatus(order)} />
+									</td>
+									<td className="order-action-cell">
+										<Link
+											className="order-action"
+											href={`/orders/${order.orderNumber}`}
+											aria-label={`View order #${order.orderNumber}`}
+										>
+											Details <span aria-hidden="true">↗</span>
+										</Link>
+									</td>
+								</tr>
+							))}
+						</tbody>
+					</table>
 				)}
-
-				<footer className="pagination">
-					<p>
-						Showing {filteredOrders.length === 0 ? 0 : (page - 1) * 8 + 1}–
-						{Math.min(page * 8, filteredOrders.length)} of {filteredOrders.length} orders
-					</p>
-					<nav aria-label="Order pages">
-						<button className="button" disabled={page === 1} onClick={() => setPage(page - 1)}>
-							Previous
-						</button>
-						{pageNumbers.map((number, index) => (
-							<span className="page-number" key={number}>
-								{index === 3 && totalPages > 4 && <span className="page-ellipsis">…</span>}
-								<button
-									className={page === number ? 'button page-active' : 'button'}
-									aria-current={page === number ? 'page' : undefined}
-									onClick={() => setPage(number)}
+				{!loading && !error && (
+					<footer className="pagination">
+						<p>
+							Showing {filteredOrders.length === 0 ? 0 : (currentPage - 1) * 8 + 1}–
+							{Math.min(currentPage * 8, filteredOrders.length)} of {filteredOrders.length}
+						</p>
+						<nav aria-label="Order pages">
+							<button
+								className="button pagination-previous"
+								disabled={currentPage === 1}
+								onClick={() => setPage(currentPage - 1)}
+								aria-label="Previous page"
+							>
+								<span aria-hidden="true">←</span>
+								<span>Previous</span>
+							</button>
+							<label className="page-jump">
+								<span>Page</span>
+								<select
+									aria-label="Page"
+									value={currentPage}
+									onChange={(event) => setPage(Number(event.target.value))}
 								>
-									{number}
-								</button>
-							</span>
-						))}
-						<button className="button" disabled={page === totalPages} onClick={() => setPage(page + 1)}>
-							Next
-						</button>
-					</nav>
-				</footer>
+									{Array.from({ length: totalPages }, (_, index) => (
+										<option key={index + 1}>{index + 1}</option>
+									))}
+								</select>
+								<span>of {totalPages}</span>
+							</label>
+							<button
+								className="button pagination-next"
+								disabled={currentPage === totalPages}
+								onClick={() => setPage(currentPage + 1)}
+								aria-label="Next page"
+							>
+								<span>Next</span>
+								<span aria-hidden="true">→</span>
+							</button>
+						</nav>
+					</footer>
+				)}
 			</section>
 		</>
 	)

@@ -8,104 +8,111 @@ import StatusBadge from './status-badge'
 export default function OrderDetails({ orderNumber }: { orderNumber: string }) {
 	const [order, setOrder] = useState<Order | null>(null)
 	const [error, setError] = useState('')
-
 	useEffect(() => {
 		const controller = new AbortController()
-
 		async function loadOrder() {
 			try {
-				const order = await fetchWithAuth<Order>(`/order/${encodeURIComponent(orderNumber)}`, {
-					signal: controller.signal,
-				})
-				setOrder(order)
+				setOrder(
+					await fetchWithAuth<Order>(`/order/${encodeURIComponent(orderNumber)}`, {
+						signal: controller.signal,
+					}),
+				)
 			} catch (error) {
-				if (controller.signal.aborted) return
-				setError(error instanceof Error ? error.message : 'Unable to load this order.')
+				if (!controller.signal.aborted)
+					setError(error instanceof Error ? error.message : 'Unable to load this order.')
 			}
 		}
-
 		void loadOrder()
-
 		return () => controller.abort()
 	}, [orderNumber])
 
 	if (error)
 		return (
-			<main className="page-container">
-				<p role="alert">{error}</p>
-				<Link className="button" href="/orders">
-					Back to orders
+			<main id="main" className="page-container">
+				<Link className="back-link" href="/orders">
+					← All orders
 				</Link>
+				<div className="empty-state">
+					<h1>Order unavailable</h1>
+					<p role="alert">{error}</p>
+				</div>
 			</main>
 		)
 	if (!order)
 		return (
-			<main className="page-container" role="status">
-				Loading your order…
+			<main id="main" className="page-container">
+				<Link className="back-link" href="/orders">
+					← All orders
+				</Link>
+				<div className="page-heading">
+					<h1>Order details</h1>
+				</div>
+				<p role="status" className="muted">
+					Loading your order…
+				</p>
 			</main>
 		)
-
-	let status = 'Unknown'
-	if (order.status) status = order.status[0] + order.status.slice(1).toLowerCase()
-
+	const status = order.status ? order.status[0] + order.status.slice(1).toLowerCase() : 'Unknown'
 	return (
-		<main className="page-container order-profile">
-			<div className="breadcrumbs">
-				<Link href="/orders">Orders</Link>
-				<span>›</span>
-				<span>Order #{order.orderNumber}</span>
-			</div>
-
+		<main id="main" className="page-container order-profile">
+			<Link className="back-link" href="/orders">
+				<span aria-hidden="true">←</span> All orders
+			</Link>
 			<div className="page-heading order-heading">
 				<div>
 					<div className="title-status">
 						<h1>Order #{order.orderNumber}</h1>
 						<StatusBadge status={status} />
 					</div>
-					{order.dateCreated && <p>Placed {new Date(order.dateCreated).toLocaleDateString()}</p>}
+					{order.dateCreated && (
+						<p>
+							Placed{' '}
+							<time dateTime={order.dateCreated}>
+								{new Date(order.dateCreated).toLocaleDateString('en-US', {
+									month: 'long',
+									day: 'numeric',
+									year: 'numeric',
+								})}
+							</time>
+						</p>
+					)}
 				</div>
-				<div className="heading-actions">
-					<Link className="button" href="/orders">
-						Back to orders
-					</Link>
-					<Link className="button button-primary" href="/assistant">
-						Ask AI Assistant
-					</Link>
-				</div>
+				<Link className="button" href="/assistant">
+					Open support <span aria-hidden="true">↗</span>
+				</Link>
 			</div>
-
 			<div className="order-columns">
-				<section className="card detail-card">
-					<div className="card-heading">
-						<h2>Items</h2>
+				<section className="detail-section">
+					<div className="section-heading">
+						<h2>Order items</h2>
+						<span>Quantity</span>
 					</div>
 					{typeof order.contents === 'string' && <p className="item-row">{order.contents}</p>}
-					{Array.isArray(order.contents) &&
-						order.contents.map((item) => (
-							<div className="item-row" key={item.id}>
-								<h3 className="item-description">{item.name}</h3>
-								<span>Qty {item.quantity}</span>
-							</div>
-						))}
+					{Array.isArray(order.contents) && (
+						<ul className="item-list">
+							{order.contents.map((item) => (
+								<li className="item-row" key={item.id}>
+									<h3>{item.name}</h3>
+									<span>{item.quantity}</span>
+								</li>
+							))}
+						</ul>
+					)}
 					{(!order.contents || order.contents.length === 0) && (
-						<p className="empty-state">Item details are not available.</p>
+						<p className="detail-empty">Item details are not available for this order.</p>
 					)}
 				</section>
-				<div className="card-stack">
-					<section className="card detail-card">
-						<div className="card-heading">
-							<h2>Shipping</h2>
-						</div>
-						<p className="field-label tracking-label">Tracking number</p>
-						<p>{order.trackingNumber || 'Not provided'}</p>
+				<aside className="order-summary" aria-label="Order summary">
+					<section className="detail-section">
+						<h2>Tracking</h2>
+						<p className="field-label">Tracking number</p>
+						<p className="tracking-number">{order.trackingNumber || 'Not provided'}</p>
 					</section>
-					<section className="card detail-card">
-						<div className="card-heading">
-							<h2>Total</h2>
-							<strong>{order.price == null ? 'Not provided' : `$${order.price.toFixed(2)}`}</strong>
-						</div>
+					<section className="detail-section order-total-section">
+						<h2>Order total</h2>
+						<p>{order.price == null ? 'Not provided' : `$${order.price.toFixed(2)}`}</p>
 					</section>
-				</div>
+				</aside>
 			</div>
 		</main>
 	)

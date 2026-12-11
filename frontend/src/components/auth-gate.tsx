@@ -67,7 +67,8 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
 
 	if (!user) {
 		return (
-			<main className="page-container" aria-live="polite">
+			<main id="main" className="page-container session-state" aria-live="polite">
+				<h1>Your workspace</h1>
 				<p>{error || 'Checking your session…'}</p>
 				{error && (
 					<button className="button" onClick={() => setRetry(retry + 1)}>
