@@ -8,10 +8,10 @@ export type Order = {
 	id: string
 	orderNumber: number
 	contents?: string | { id: string; name: string; quantity: number }[]
-	price?: number
-	status?: string
-	dateCreated?: string
-	trackingNumber?: string
+	price?: number | null
+	status?: string | null
+	dateCreated?: string | null
+	trackingNumber?: string | null
 }
 
 export class ApiError extends Error {

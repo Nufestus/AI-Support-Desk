@@ -4,13 +4,13 @@
 
 AI Support Desk is a full-stack customer support application for viewing orders and managing support conversations. The interface is branded **Relay**. The goal is to bring order information and an AI-powered support assistant into one place, so customers can find answers without switching between separate tools.
 
-The current implementation includes account authentication, order browsing, and persistent conversation history. **AI-generated responses are not implemented yet:** the chat currently saves and displays messages, but does not call an AI model or automatically answer questions.
+The current implementation includes account authentication, order management, and persistent conversation history. **AI-generated responses are not implemented yet:** the chat currently saves and displays messages, but does not call an AI model or automatically answer questions.
 
 ## Current Features
 
 - **Accounts and sessions:** Register, log in, view the signed-in account, log out, and revoke all account sessions through the API.
 - **Orders dashboard:** Browse orders with search, status and date filters, and pagination.
-- **Order details:** Open an individual order to inspect its information.
+- **Order management:** Create orders with item names, quantities, and a total. Open an order and choose **Edit order** to change its items, total, status, or tracking number.
 - **Order API:** Create, retrieve, update, and delete orders belonging to the authenticated user.
 - **Support conversations:** Create conversations, switch between previous conversations, and save messages. The backend also supports deleting individual messages.
 - **Profile overview:** Display the authenticated user's name and email.
@@ -138,6 +138,16 @@ The Compose database does not publish a host port by default. Running the backen
 | `/api/ai-chat` | Authenticated conversation history and message persistence |
 
 Authentication uses an HttpOnly, SameSite=Lax session cookie. Passwords are hashed with scrypt, and session tokens are stored as hashes. Browser requests include credentials; allowed origins are configured through `CORS_ORIGINS`. Set `COOKIE_SECURE=true` when serving over HTTPS.
+
+### Creating and editing orders
+
+From **Orders**, choose **Create order**, add at least one item, and enter the order total in USD. Quantities must be positive whole numbers, and the total must be greater than zero. New orders receive their order number, tracking number, and pending status automatically. To edit one, open its details and choose **Edit order**. **Cancel** discards the form without saving.
+
+`POST /api/order/createOrder` accepts `{ "price": 49.99, "contents": [{ "name": "Keyboard", "quantity": 2 }] }`. `PATCH /api/order/:orderNumber` accepts any of `price`, `contents`, `status` (`PENDING`, `SHIPPED`, `DELIVERED`, `CANCELLED`), and `trackingNumber`. Supplying `contents` replaces the item list; omitting it preserves the current items. An order supports 1–100 items. Item names are limited to 100 characters and tracking numbers to 200 characters. Tracking numbers must be unique.
+
+Creation and item replacement use atomic nested writes. All order reads include their items, and updates can only target orders owned by the authenticated user. The API assigns ownership from the session, never from request data.
+
+The order-management migration converts existing text descriptions into item records while preserving the complete original text. Metadata that older orders did not record stays empty. New orders use the normal generated identifiers, timestamps, and pending status. Apply migrations with `npm run db:deploy`; the backend container does this automatically on startup.
 
 ## Development Checks
 

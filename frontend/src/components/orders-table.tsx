@@ -1,10 +1,11 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { fetchWithAuth, type Order } from '@/lib/api'
 import Icon from './icon'
 import StatusBadge from './status-badge'
+import OrderForm from './order-form'
 
 function getProduct(order: Order) {
 	if (typeof order.contents === 'string') return order.contents
@@ -26,6 +27,19 @@ export default function OrdersTable() {
 	const [date, setDate] = useState('Any date')
 	const [dateRangeEnd] = useState(() => Date.now())
 	const [page, setPage] = useState(1)
+	const [creating, setCreating] = useState(false)
+	const [savedOrder, setSavedOrder] = useState<Order | null>(null)
+	const createButtonRef = useRef<HTMLButtonElement>(null)
+	const createHeadingRef = useRef<HTMLHeadingElement>(null)
+
+	useEffect(() => {
+		if (creating) createHeadingRef.current?.focus()
+	}, [creating])
+
+	function closeForm() {
+		setCreating(false)
+		requestAnimationFrame(() => createButtonRef.current?.focus())
+	}
 
 	useEffect(() => {
 		const controller = new AbortController()
@@ -67,18 +81,66 @@ export default function OrdersTable() {
 	const currentPage = Math.min(page, totalPages)
 	const visibleOrders = filteredOrders.slice((currentPage - 1) * 8, currentPage * 8)
 
+	if (creating) {
+		return (
+			<>
+				<button type="button" className="back-link" onClick={closeForm}>
+					← All orders
+				</button>
+				<div className="page-heading">
+					<div>
+						<h1 ref={createHeadingRef} tabIndex={-1}>
+							New order
+						</h1>
+						<p>Add items and the total for this order.</p>
+					</div>
+				</div>
+				<OrderForm
+					onCancel={closeForm}
+					onSaved={(order) => {
+						setOrders((current) => [order, ...current])
+						setSavedOrder(order)
+						setError('')
+						clearFilters()
+						setRetry((current) => current + 1)
+						closeForm()
+					}}
+				/>
+			</>
+		)
+	}
+
 	return (
 		<>
 			<div className="page-heading orders-heading">
 				<div>
 					<h1>Orders</h1>
+					{!loading && !error && (
+						<p className="order-count">
+							{orders.length} {orders.length === 1 ? 'order' : 'orders'}
+						</p>
+					)}
 				</div>
-				{!loading && !error && (
-					<p className="order-count">
-						{orders.length} {orders.length === 1 ? 'order' : 'orders'}
-					</p>
-				)}
+				<button
+					type="button"
+					className="button button-primary"
+					ref={createButtonRef}
+					onClick={() => {
+						setSavedOrder(null)
+						setCreating(true)
+					}}
+				>
+					Create order <span aria-hidden="true">+</span>
+				</button>
 			</div>
+			{savedOrder && (
+				<p className="save-notice" role="status">
+					Order #{savedOrder.orderNumber} created.{' '}
+					<Link href={`/orders/${savedOrder.orderNumber}`}>
+						View order <span aria-hidden="true">↗</span>
+					</Link>
+				</p>
+			)}
 			<section className="orders-section" aria-label="Order history">
 				<div className="table-filters">
 					<label className="search-field">
@@ -161,7 +223,7 @@ export default function OrdersTable() {
 						<h2>{orders.length === 0 ? 'No orders yet' : 'No matching orders'}</h2>
 						<p>
 							{orders.length === 0
-								? 'Your orders will appear here when they’re added to your account.'
+								? 'Create your first order to add items and track its progress.'
 								: 'Try another order number, item, or filter.'}
 						</p>
 					</div>

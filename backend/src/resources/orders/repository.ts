@@ -1,28 +1,36 @@
 import { prisma } from '../../services/db'
 import { z } from 'zod'
-import { updateOrderSchema } from './schema'
+import { createOrderSchema, updateOrderSchema } from './schema'
+import AppError from '../../common/appError'
 
 export const orderRepository = {
 	async getByNumber(orderNumber: string, ownerId: string) {
 		return await prisma.order.findUnique({
 			where: { orderNumber: Number(orderNumber), ownerId },
+			include: { contents: true },
 		})
 	},
 
 	async getById(orderId: string, ownerId: string) {
 		return await prisma.order.findUnique({
 			where: { id: orderId, ownerId },
+			include: { contents: true },
 		})
 	},
 
 	async getAllOrders(ownerId: string) {
 		return await prisma.order.findMany({
 			where: { ownerId },
+			include: { contents: true },
+			orderBy: [{ dateCreated: { sort: 'desc', nulls: 'last' } }, { orderNumber: 'desc' }],
 		})
 	},
 
-	async createOrder(data: { price: number; ownerId: string }) {
-		return await prisma.order.create({ data })
+	async createOrder({ contents, ...data }: z.infer<typeof createOrderSchema> & { ownerId: string }) {
+		return await prisma.order.create({
+			data: { ...data, contents: { create: contents } },
+			include: { contents: true },
+		})
 	},
 
 	async addContentToOrder(orderNumber: string, content: { name: string; quantity: number }) {
@@ -44,16 +52,24 @@ export const orderRepository = {
 	},
 
 	async updateOrder(data: z.infer<typeof updateOrderSchema>, ownerId: string) {
-		const result = await prisma.order.updateMany({
-			where: { orderNumber: Number(data.params.orderNumber), ownerId },
-			data: { contents: data.body.contents },
-		})
-
-		if (!result.count) {
-			return null
+		const { contents, ...fields } = data.body
+		try {
+			// One nested write keeps item replacement and order changes atomic.
+			return await prisma.order.update({
+				where: { orderNumber: Number(data.params.orderNumber), ownerId },
+				data: {
+					...fields,
+					...(contents === undefined ? {} : { contents: { deleteMany: {}, create: contents } }),
+				},
+				include: { contents: true },
+			})
+		} catch (error) {
+			if (error && typeof error === 'object' && 'code' in error) {
+				if (error.code === 'P2025') return null
+				if (error.code === 'P2002') throw new AppError(409, 'This tracking number is already in use')
+			}
+			throw error
 		}
-
-		return this.getByNumber(data.params.orderNumber, ownerId)
 	},
 
 	async deleteOrder(orderNumber: string, ownerId: string) {

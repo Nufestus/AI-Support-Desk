@@ -1,13 +1,27 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { fetchWithAuth, type Order } from '@/lib/api'
 import StatusBadge from './status-badge'
+import OrderForm from './order-form'
 
 export default function OrderDetails({ orderNumber }: { orderNumber: string }) {
 	const [order, setOrder] = useState<Order | null>(null)
 	const [error, setError] = useState('')
+	const [editing, setEditing] = useState(false)
+	const [saved, setSaved] = useState(false)
+	const editButtonRef = useRef<HTMLButtonElement>(null)
+	const editHeadingRef = useRef<HTMLHeadingElement>(null)
+
+	useEffect(() => {
+		if (editing) editHeadingRef.current?.focus()
+	}, [editing])
+
+	function closeForm() {
+		setEditing(false)
+		requestAnimationFrame(() => editButtonRef.current?.focus())
+	}
 	useEffect(() => {
 		const controller = new AbortController()
 		async function loadOrder() {
@@ -52,6 +66,32 @@ export default function OrderDetails({ orderNumber }: { orderNumber: string }) {
 				</p>
 			</main>
 		)
+	if (editing) {
+		return (
+			<main id="main" className="page-container">
+				<button type="button" className="back-link" onClick={closeForm}>
+					← Order #{order.orderNumber}
+				</button>
+				<div className="page-heading">
+					<div>
+						<h1 ref={editHeadingRef} tabIndex={-1}>
+							Edit order #{order.orderNumber}
+						</h1>
+						<p>Update items, total, status, or tracking details.</p>
+					</div>
+				</div>
+				<OrderForm
+					order={order}
+					onCancel={closeForm}
+					onSaved={(updated) => {
+						setOrder(updated)
+						setSaved(true)
+						closeForm()
+					}}
+				/>
+			</main>
+		)
+	}
 	const status = order.status ? order.status[0] + order.status.slice(1).toLowerCase() : 'Unknown'
 	return (
 		<main id="main" className="page-container order-profile">
@@ -77,10 +117,28 @@ export default function OrderDetails({ orderNumber }: { orderNumber: string }) {
 						</p>
 					)}
 				</div>
-				<Link className="button" href="/assistant">
-					Open support <span aria-hidden="true">↗</span>
-				</Link>
+				<div className="order-heading-actions">
+					<button
+						type="button"
+						className="button button-primary"
+						ref={editButtonRef}
+						onClick={() => {
+							setSaved(false)
+							setEditing(true)
+						}}
+					>
+						Edit order
+					</button>
+					<Link className="button" href="/assistant">
+						Open support <span aria-hidden="true">↗</span>
+					</Link>
+				</div>
 			</div>
+			{saved && (
+				<p className="save-notice" role="status">
+					Changes saved to order #{order.orderNumber}.
+				</p>
+			)}
 			<div className="order-columns">
 				<section className="detail-section">
 					<div className="section-heading">

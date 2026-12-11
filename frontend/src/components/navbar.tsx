@@ -72,14 +72,12 @@ export default function Navbar() {
 						}
 					}}
 				>
-					<summary
-						className={pathname === '/profile' ? 'account-trigger active' : 'account-trigger'}
-						aria-label="Account menu"
-					>
+					<summary className={pathname === '/profile' ? 'account-trigger active' : 'account-trigger'}>
 						<span className="account-avatar" aria-hidden="true">
 							{user?.name.slice(0, 1).toUpperCase()}
 						</span>
 						<span className="account-name">{user?.name}</span>
+						<span className="sr-only">Account menu</span>
 						<Icon name="chevron" size={16} />
 					</summary>
 					<div className="account-dropdown">
