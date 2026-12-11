@@ -20,6 +20,7 @@
     "db:deploy": "prisma migrate deploy",
     "db:studio": "prisma studio",
     "db:seed": "tsx --env-file-if-exists=.env --env-file-if-exists=../.env src/scripts/seedUsers.ts",
+    "rag:chunk": "node --import tsx src/scripts/chunkDocuments.ts",
     "prettier:fix": "prettier --write \"{src,tests}/**/*.ts\"",
     "postinstall": "prisma generate",
     "prepare": "cd .. && husky"
@@ -32,6 +33,7 @@
   },
   "license": "MIT",
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "compression": "^1.8.2",
