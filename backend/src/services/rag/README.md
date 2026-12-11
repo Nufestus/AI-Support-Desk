@@ -1,6 +1,6 @@
-# Document loading and chunking
+# Document loading, chunking, and in-memory embeddings
 
-This is the preparation stage of RAG: read local Markdown, preserve its structure, and produce bounded pieces ready for a future embedding call. It does not call `embedding.ts`, initialize model weights, write to the database, or change chat behavior.
+The document pipeline reads local Markdown, preserves its structure, and produces bounded pieces. The optional `getIndexedChunks()` entry point also embeds those pieces and caches them in memory. The `rag:chunk` command still loads only the tokenizer. Neither path writes to the database or changes chat behavior.
 
 The seven files in `backend/knowledge-base/` describe **Relay Market, a fictional shop**. They are sample source material, not operational promises about a real merchant. The policies distinguish editing an order record from charging money, shipping goods, or issuing a refund. The app has no integrated payment gateway or carrier. Replace these documents with verified company policies before using them for real customer support.
 
@@ -11,8 +11,12 @@ The seven files in `backend/knowledge-base/` describe **Relay Market, a fictiona
 - `tokenizer.ts`: reusable MiniLM tokenizer adapter and model input limit.
 - `markdown.ts`: heading, fence, FAQ, and paragraph boundaries.
 - `chunking.ts`: recursive splitting, token checks, packing, and overlap.
+- `embedding.ts`: lazily initialized MiniLM embedding model, reused across calls.
+- `indexing.ts`: file-content hashes and the process-local embedding cache.
 - `../../scripts/chunkDocuments.ts`: terminal inspection command.
 - `../../../tests/rag.test.ts`: real-tokenizer tests and source-preservation checks.
+- `../../../tests/ragIndexing.test.ts`: unchanged, edited, added, removed, and empty files; concurrent refreshes and failed rebuilds.
+- `../../../tests/ragEmbedding.test.ts`: lazy model initialization, reuse, and retries.
 
 The loader and chunker have no dependency on Express, Prisma, or an embedding pipeline. A future PDF reader could return the same `Document` interface without changing `chunkDocument`.
 
@@ -103,8 +107,37 @@ Overlap is a best-effort upper bound, not an exact number of tokens. Preserving 
 
 Very long words may become a single `[UNK]` token; a low token count does not guarantee a useful embedding or a small character count. English, French, Arabic, emoji, and both line-ending styles are tested for preservation. MiniLM is primarily an English embedding model; preservation does not establish multilingual retrieval quality. A model change should update the tokenizer adapter and input limit and rerun the tests.
 
-## Connecting embeddings later
+## In-memory embedding cache
 
-The eventual indexing step can call your embedding function with **`chunk.embeddingText`**, then associate the returned vector with the chunk's document ID, index, source offsets, and other metadata. Use the same tokenizer/model and a compatible input limit. Do not embed only `content`, because later chunks need their heading context. This preparation stage intentionally does not import or call the embedding function.
+Use the cache from a backend module:
+
+```ts
+import { getIndexedChunks } from './indexing'
+
+const chunks = await getIndexedChunks()
+// Each result has the original chunk metadata plus embedding: number[].
+```
+
+The first call loads the knowledge base, chunks each nonempty file, and passes each chunk's **`embeddingText`** to `embed`. A `Map` keeps the vectors and metadata by filename, together with a SHA-256 hash of that file's complete UTF-8 content.
+
+Every later call reads the files again and compares their content hashes. Identical files reuse their cached vectors without chunking or embedding again. An edit, even one that keeps the same file size, rebuilds only that file. A timestamp-only change does not rebuild it. New files are embedded, removed files are evicted, and files that become empty lose their old chunks. A changed file is rebuilt as a whole; unchanged chunks inside that changed file are not deduplicated separately.
+
+Concurrent callers share one refresh promise. A file replaces its previous cached entry only after all of its embeddings succeed. Failed refreshes reject the call and can be retried; they do not return stale results or save a partially embedded file. Files are checked when `getIndexedChunks()` is called, with no timer or background watcher. Edits made during a refresh are picked up by a subsequent call.
+
+The model is initialized only when the first nonempty chunk needs embedding. It uses the existing MiniLM model with CPU inference, `q8` weights, mean pooling, and normalization. The first run needs network access for model assets unless they are already cached on disk by Transformers.js. The model instance stays loaded for subsequent calls, and initialization failures can be retried.
+
+**Document vectors live only in this Node process.** A restart clears them and requires rebuilding the index. Separate backend instances have separate caches. The Transformers.js disk cache holds model assets, not your document embeddings. Treat returned chunks and vectors as read-only so callers do not modify the cached data.
+
+Each refresh reads and hashes the source corpus. Unchanged files require no inference; changed files additionally incur chunking and one embedding call per generated chunk. Memory includes source text during loading, cached chunk text and metadata, and the vectors themselves. No external cache, vector storage, retrieval, or chat integration is included.
+
+Run the cache tests without downloading model weights:
+
+```sh
+npx vitest run tests/ragIndexing.test.ts tests/ragEmbedding.test.ts
+```
+
+The cache tests use the real tokenizer and chunker with mocked embedding inference. The model tests mock the Transformers.js pipeline so they can check initialization and failure behavior independently.
+
+Future retrieval can search these returned vectors or persist them in a vector store. Retain the document ID, chunk index, original text, heading path, and offsets with each vector.
 
 Model and API references: [MiniLM model card](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2), [Transformers.js tokenizers](https://huggingface.co/docs/transformers.js/api/tokenizers).

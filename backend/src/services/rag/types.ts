@@ -22,6 +22,10 @@ export interface Chunk {
 	endOffset: number
 }
 
+export interface IndexedChunk extends Chunk {
+	embedding: number[]
+}
+
 export interface TextTokenizer {
 	inputLimit: number
 	countTokens(text: string, addSpecialTokens?: boolean): number
