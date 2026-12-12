@@ -152,6 +152,15 @@ export default function AssistantChat() {
 		event.preventDefault()
 		const content = draft.trim()
 		if (!content || !conversation || busy) return
+		const savedMessages = conversation.messages || []
+		const pendingMessage: Message = {
+			id: crypto.randomUUID(),
+			role: 'user',
+			content,
+			timestamp: new Date().toISOString(),
+		}
+		setConversation({ ...conversation, messages: [...savedMessages, pendingMessage] })
+		setDraft('')
 		setBusy(true)
 		setSending(true)
 		setError('')
@@ -161,10 +170,16 @@ export default function AssistantChat() {
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ role: 'user', content }),
 			})
-			setConversation({ ...conversation, messages: [...(conversation.messages || []), ...reply.messages] })
-			setDraft('')
-		} catch (error) {
-			setError(error instanceof Error ? error.message : 'Unable to send your message.')
+			// Replace the temporary message with the saved question and AI reply.
+			setConversation({ ...conversation, messages: [...savedMessages, ...reply.messages] })
+		} catch {
+			const fallbackMessage: Message = {
+				id: crypto.randomUUID(),
+				role: 'assistant',
+				content: "I'm having trouble responding right now. Please try again in a moment.",
+				timestamp: new Date().toISOString(),
+			}
+			setConversation({ ...conversation, messages: [...savedMessages, pendingMessage, fallbackMessage] })
 		} finally {
 			setSending(false)
 			setBusy(false)

@@ -90,7 +90,7 @@ Requires Docker with Docker Compose. Make is optional.
 
 The API is available through `http://localhost:8080/api/...` and directly at `http://localhost:8000/api/...`. The backend health check is `GET http://localhost:8000/`.
 
-For AI replies, add UTF-8 Markdown documents to `backend/knowledge-base/`. The first question loads the local embedding model; later questions reuse document vectors until a file changes. Model assets persist in a Docker volume, while document vectors stay in process memory. Gemini's free tier has project quotas; quota and connection errors appear in chat and leave the draft available for retry. [Model and free-tier details](https://aistudio.google.com/docs/models/gemini-3.1-flash-lite)
+For AI replies, add UTF-8 Markdown documents to `backend/knowledge-base/`. The first question loads the local embedding model; later questions reuse document vectors until a file changes. Model assets persist in a Docker volume, while document vectors stay in process memory. Gemini's free tier has project quotas; quota and connection failures produce a generic assistant reply while preserving the customer message. [Model and free-tier details](https://aistudio.google.com/docs/models/gemini-3.1-flash-lite)
 
 If another project uses port 8080, set `NGINX_PORT` to a free port and include that URL in `CORS_ORIGINS` before starting this stack. See the [RAG implementation guide](backend/src/services/rag/README.md) for the request flow and API contract.
 

@@ -13,7 +13,6 @@ vi.mock('../src/services/db', () => ({
 		conversation: { create: vi.fn(), findMany: vi.fn(), findFirst: vi.fn(), deleteMany: vi.fn() },
 		message: { create: vi.fn(), deleteMany: vi.fn(), findMany: vi.fn() },
 		order: { findMany: vi.fn() },
-		$transaction: vi.fn(),
 	},
 }))
 
@@ -57,13 +56,11 @@ beforeEach(() => {
 			({
 				...(data.role === 'user' ? message : assistant),
 				content: data.content,
+				timestamp: data.timestamp,
 			}) as never,
 	)
 	vi.mocked(prisma.message.findMany).mockResolvedValue([])
 	vi.mocked(prisma.order.findMany).mockResolvedValue([])
-	vi.mocked(prisma.$transaction).mockImplementation(async (operations) =>
-		Promise.all(operations as unknown as Promise<unknown>[]),
-	)
 	vi.mocked(answerQuestion).mockResolvedValue(assistant.content)
 	vi.mocked(prisma.message.deleteMany).mockResolvedValue({ count: 1 })
 })
@@ -110,7 +107,7 @@ describe('AI chat routes', () => {
 			.send({ role: 'user', content: 'Where is it?' })
 		expect(response.status).toBe(201)
 		expect(prisma.message.findMany).toHaveBeenCalledWith({
-			where: { conversationId, conversation: { userId } },
+			where: { conversationId, conversation: { userId }, id: { not: messageId } },
 			select: { role: true, content: true },
 			orderBy: [{ timestamp: 'desc' }, { id: 'desc' }],
 			take: 12,
@@ -164,33 +161,74 @@ describe('AI chat routes', () => {
 		)
 	})
 
-	test('rejects invalid order numbers before generation', async () => {
+	test('keeps a sent question and gives a generic reply when an order reference is invalid', async () => {
 		const response = await request
 			.post(messagesPath)
 			.set('Cookie', cookie)
 			.send({ role: 'user', content: 'Order #999999999999999999999999' })
-		expect(response.status).toBe(400)
+		expect(response.status).toBe(201)
 		expect(answerQuestion).not.toHaveBeenCalled()
-		expect(prisma.message.create).not.toHaveBeenCalled()
+		expect(prisma.message.create).toHaveBeenCalledTimes(2)
+		expect(response.body.messages[0].content).toBe('Order #999999999999999999999999')
+		expect(response.body.messages[1].content).toBe(
+			"I'm having trouble responding right now. Please try again in a moment.",
+		)
 	})
 
-	test('does not save an orphan question when Gemini fails, and allows retry', async () => {
-		vi.mocked(answerQuestion).mockRejectedValueOnce(
-			new AppError(429, 'Gemini quota reached. Please wait and try again.'),
+	test.each([429, 503, 504, 422])(
+		'saves the question and a generic assistant reply when generation fails (%s), then accepts the next message',
+		async (status) => {
+			vi.mocked(answerQuestion).mockRejectedValueOnce(new AppError(status, 'Private Gemini failure details'))
+			const failed = await request
+				.post(messagesPath)
+				.set('Cookie', cookie)
+				.send({ role: 'user', content: 'Refund policy?' })
+			expect(failed.status).toBe(201)
+			expect(failed.body.messages[0]).toMatchObject({ role: 'user', content: 'Refund policy?' })
+			expect(failed.body.messages[1]).toMatchObject({
+				role: 'assistant',
+				content: "I'm having trouble responding right now. Please try again in a moment.",
+			})
+			expect(JSON.stringify(failed.body)).not.toContain('Private Gemini')
+			expect(prisma.message.create).toHaveBeenCalledTimes(2)
+			expect(vi.mocked(prisma.message.create).mock.calls[1][0].data.content).toBe(failed.body.messages[1].content)
+			const next = await request
+				.post(messagesPath)
+				.set('Cookie', cookie)
+				.send({ role: 'user', content: 'Can you help now?' })
+			expect(next.status).toBe(201)
+			expect(next.body.messages[1].content).toBe(assistant.content)
+		},
+	)
+
+	test('waits for the customer message to be saved before calling the LLM', async () => {
+		let finishSave!: (value: never) => void
+		vi.mocked(prisma.message.create).mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					finishSave = resolve
+				}),
 		)
-		const failed = await request
+		const reply = request
 			.post(messagesPath)
 			.set('Cookie', cookie)
 			.send({ role: 'user', content: 'Refund policy?' })
-		expect(failed.status).toBe(429)
-		expect(failed.body.error).toContain('quota')
-		expect(prisma.message.create).not.toHaveBeenCalled()
-		expect(prisma.$transaction).not.toHaveBeenCalled()
-		const retried = await request
-			.post(messagesPath)
-			.set('Cookie', cookie)
-			.send({ role: 'user', content: 'Refund policy?' })
-		expect(retried.status).toBe(201)
+			.then((response) => response)
+		await vi.waitFor(() => expect(prisma.message.create).toHaveBeenCalledOnce())
+		expect(answerQuestion).not.toHaveBeenCalled()
+		finishSave({ ...message, content: 'Refund policy?', timestamp: new Date() } as never)
+		expect((await reply).status).toBe(201)
+		expect(answerQuestion).toHaveBeenCalledOnce()
+	})
+
+	test('uses a saved generic reply if loading chat context fails after the question was saved', async () => {
+		vi.mocked(prisma.message.findMany).mockRejectedValueOnce(new Error('Private database details'))
+		const response = await request.post(messagesPath).set('Cookie', cookie).send({ role: 'user', content: 'Hello' })
+		expect(response.status).toBe(201)
+		expect(response.body.messages[0].content).toBe('Hello')
+		expect(response.body.messages[1].content).toContain('trouble responding')
+		expect(answerQuestion).not.toHaveBeenCalled()
+		expect(prisma.message.create).toHaveBeenCalledTimes(2)
 	})
 
 	test('prevents overlapping generations for the same customer', async () => {
@@ -207,6 +245,8 @@ describe('AI chat routes', () => {
 			.send({ role: 'user', content: 'Refund policy?' })
 			.then((response) => response)
 		await vi.waitFor(() => expect(answerQuestion).toHaveBeenCalledOnce())
+		expect(prisma.message.create).toHaveBeenCalledOnce()
+		expect(vi.mocked(prisma.message.create).mock.calls[0][0].data.role).toBe('user')
 		const second = await request
 			.post(messagesPath)
 			.set('Cookie', cookie)
@@ -218,7 +258,9 @@ describe('AI chat routes', () => {
 	})
 
 	test('returns a clear error when a conversation disappears during generation', async () => {
-		vi.mocked(prisma.$transaction).mockRejectedValueOnce({ code: 'P2025' })
+		vi.mocked(prisma.message.create)
+			.mockResolvedValueOnce({ ...message, timestamp: new Date() } as never)
+			.mockRejectedValueOnce({ code: 'P2025' })
 		const response = await request
 			.post(messagesPath)
 			.set('Cookie', cookie)
@@ -233,7 +275,7 @@ describe('AI chat routes', () => {
 		const second = vi.mocked(prisma.message.create).mock.calls[1][0].data
 		expect(first.role).toBe('user')
 		expect(second.role).toBe('assistant')
-		expect((second.timestamp as Date).getTime()).toBe((first.timestamp as Date).getTime() + 1)
+		expect((second.timestamp as Date).getTime()).toBeGreaterThan((first.timestamp as Date).getTime())
 	})
 
 	test('requires authentication for all chat endpoints', async () => {
@@ -342,7 +384,12 @@ describe('AI chat routes', () => {
 			.send({ role: 'user', content: ' Where is my order? ' })
 
 		expect(response.status).toBe(201)
-		expect(response.body).toEqual({ messages: [message, assistant] })
+		expect(response.body).toEqual({
+			messages: [
+				{ ...message, timestamp: expect.any(String) },
+				{ ...assistant, timestamp: expect.any(String) },
+			],
+		})
 		expect(response.body).not.toHaveProperty('sources')
 		expect(prisma.conversation.findFirst).toHaveBeenCalledWith({
 			where: { id: conversationId, userId },
@@ -357,7 +404,6 @@ describe('AI chat routes', () => {
 			},
 		})
 		expect(prisma.message.create).toHaveBeenCalledTimes(2)
-		expect(prisma.$transaction).toHaveBeenCalledTimes(1)
 		expect(answerQuestion).toHaveBeenCalledWith(message.content, [], [])
 	})
 

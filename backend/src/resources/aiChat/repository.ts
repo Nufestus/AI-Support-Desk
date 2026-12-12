@@ -39,9 +39,9 @@ export const chatRepository = {
 		})
 	},
 
-	async getRecentMessages(conversationId: string, userId: string) {
+	async getRecentMessages(conversationId: string, userId: string, currentMessageId: string) {
 		const messages = await prisma.message.findMany({
-			where: { conversationId, conversation: { userId } },
+			where: { conversationId, conversation: { userId }, id: { not: currentMessageId } },
 			select: { role: true, content: true },
 			orderBy: [{ timestamp: 'desc' }, { id: 'desc' }],
 			take: 12,
@@ -49,27 +49,22 @@ export const chatRepository = {
 		return [...messages].reverse()
 	},
 
-	async saveTurn(conversationId: string, userId: string, question: string, answer: string) {
-		const timestamp = new Date()
+	async saveMessage(
+		conversationId: string,
+		userId: string,
+		role: 'user' | 'assistant',
+		content: string,
+		timestamp = new Date(),
+	) {
 		try {
-			return await prisma.$transaction([
-				prisma.message.create({
-					data: {
-						conversation: { connect: { id: conversationId, userId } },
-						role: 'user',
-						content: question,
-						timestamp,
-					},
-				}),
-				prisma.message.create({
-					data: {
-						conversation: { connect: { id: conversationId, userId } },
-						role: 'assistant',
-						content: answer,
-						timestamp: new Date(timestamp.getTime() + 1),
-					},
-				}),
-			])
+			return await prisma.message.create({
+				data: {
+					conversation: { connect: { id: conversationId, userId } },
+					role,
+					content,
+					timestamp,
+				},
+			})
 		} catch (error) {
 			if (
 				error &&
