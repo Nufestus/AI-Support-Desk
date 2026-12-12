@@ -4,6 +4,14 @@ The document pipeline reads local Markdown, preserves its structure, and produce
 
 The seven files in `backend/knowledge-base/` describe **Relay Market, a fictional shop**. They are sample source material, not operational promises about a real merchant. The policies distinguish editing an order record from charging money, shipping goods, or issuing a refund. The app has no integrated payment gateway or carrier. Replace these documents with verified company policies before using them for real customer support.
 
+## Providing documents
+
+Put your company documents directly in **`backend/knowledge-base/`** as UTF-8 `.md` files. Use your file manager to copy them there or edit them in your editor. The existing policy documents are examples you can replace; add files such as `product-guide.md` for additional topics. The folder's `README.txt` explains this workflow and is ignored by the loader.
+
+`getIndexedChunks()` reads that folder automatically when the backend needs the index. It accepts no document text from a terminal or request body. Each source file passes through loading, chunking, embedding, and the in-memory cache. New and edited files are picked up on the next index request, unchanged files reuse their vectors, and deleted files are removed.
+
+The backend Docker image includes the folder. Docker Compose additionally mounts the host folder read-only at `/app/knowledge-base`, including when the development override is used. Local file edits are visible to the container without rebuilding. A standalone image needs rebuilding to include later document changes unless the folder is mounted. The terminal `rag:chunk` command is only a way to inspect output; its input is the same folder.
+
 ## Files
 
 - `types.ts`: document, chunk, configuration, tokenizer, and source-range interfaces.
@@ -36,7 +44,7 @@ The first tokenizer initialization needs network access to Hugging Face, unless 
 
 `rag:chunk` prints each document's original token count and each chunk's index, heading path, complete embedding-input token count, offsets, and original content. Its summary includes documents, chunks, average/minimum/maximum size, elapsed time including initialization, and over-budget chunks.
 
-After a build you can also run `node backend/dist/scripts/chunkDocuments.js` from the repository root. Keep `backend/knowledge-base/` alongside `backend/dist/` when distributing compiled code. The current application Docker image does not package this standalone command's knowledge base.
+After a build you can also run `node backend/dist/scripts/chunkDocuments.js` from the repository root. Keep `backend/knowledge-base/` alongside `backend/dist/` when distributing compiled code. The backend Docker image already includes this folder.
 
 ## Loading
 

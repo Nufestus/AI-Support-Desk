@@ -23,5 +23,6 @@ COPY --from=build /app/dist ./dist
 COPY --from=build /app/prisma/schema.prisma ./prisma/schema.prisma
 COPY --from=build /app/prisma/migrations ./prisma/migrations
 COPY --from=build /app/prisma7.config.ts ./prisma7.config.ts
+COPY knowledge-base ./knowledge-base
 
 CMD ["sh", "-c", "npm run db:deploy && exec node dist/server.js"]
