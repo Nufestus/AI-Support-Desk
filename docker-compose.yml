@@ -23,6 +23,12 @@ services:
     build:
       context: ./backend
     restart: unless-stopped
+    stop_grace_period: 45s
+    env_file:
+      - path: .env
+        required: false
+      - path: ./backend/.env
+        required: false
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
     environment:
@@ -34,8 +40,10 @@ services:
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:8080,http://localhost:8000}
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+      TRANSFORMERS_CACHE: /app/.cache/transformers
     volumes:
       - ./backend/knowledge-base:/app/knowledge-base:ro
+      - model_cache:/app/.cache/transformers
     depends_on:
       postgres:
         condition: service_healthy
@@ -63,3 +71,4 @@ services:
 
 volumes:
   postgres_data:
+  model_cache:

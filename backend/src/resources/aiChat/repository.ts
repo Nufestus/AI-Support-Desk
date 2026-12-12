@@ -1,6 +1,5 @@
 import { prisma } from '../../services/db'
-import { z } from 'zod'
-import { addMessageSchema } from './schema'
+import AppError from '../../common/appError'
 
 export const chatRepository = {
 	async createConversation(userId: string) {
@@ -34,20 +33,54 @@ export const chatRepository = {
 		})
 	},
 
-	async addMessageToConversation(
-		conversationId: string,
-		userId: string,
-		message: z.infer<typeof addMessageSchema>['body'],
-	) {
-		return await prisma.message.create({
-			data: {
-				conversation: {
-					connect: { id: conversationId, userId },
-				},
-				role: message.role,
-				content: message.content,
-			},
+	async deleteConversation(conversationId: string, userId: string) {
+		return await prisma.conversation.deleteMany({
+			where: { id: conversationId, userId },
 		})
+	},
+
+	async getRecentMessages(conversationId: string, userId: string) {
+		const messages = await prisma.message.findMany({
+			where: { conversationId, conversation: { userId } },
+			select: { role: true, content: true },
+			orderBy: [{ timestamp: 'desc' }, { id: 'desc' }],
+			take: 12,
+		})
+		return [...messages].reverse()
+	},
+
+	async saveTurn(conversationId: string, userId: string, question: string, answer: string) {
+		const timestamp = new Date()
+		try {
+			return await prisma.$transaction([
+				prisma.message.create({
+					data: {
+						conversation: { connect: { id: conversationId, userId } },
+						role: 'user',
+						content: question,
+						timestamp,
+					},
+				}),
+				prisma.message.create({
+					data: {
+						conversation: { connect: { id: conversationId, userId } },
+						role: 'assistant',
+						content: answer,
+						timestamp: new Date(timestamp.getTime() + 1),
+					},
+				}),
+			])
+		} catch (error) {
+			if (
+				error &&
+				typeof error === 'object' &&
+				'code' in error &&
+				(error.code === 'P2025' || error.code === 'P2003')
+			) {
+				throw new AppError(404, 'Conversation no longer exists')
+			}
+			throw error
+		}
 	},
 
 	async deleteMessage(messageId: string, conversationId: string, userId: string) {

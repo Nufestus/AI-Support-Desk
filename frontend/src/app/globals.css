@@ -849,6 +849,69 @@ h3 {
 	gap: 3px;
 	margin-top: 25px;
 }
+.conversation-row {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+.conversation-row .conversation-link {
+	flex: 1;
+	min-width: 0;
+	gap: 8px;
+}
+.conversation-delete {
+	flex-shrink: 0;
+	min-width: 44px;
+	min-height: 44px;
+	padding: 6px 2px;
+	border: 0;
+	background: none;
+	color: var(--muted);
+	font-size: 11px;
+}
+.conversation-delete:hover:not(:disabled) {
+	color: var(--error);
+	text-decoration: underline;
+	text-underline-offset: 4px;
+}
+.confirm-dialog {
+	width: min(420px, calc(100% - 48px));
+	max-height: calc(100svh - 48px);
+	margin: auto;
+	padding: 28px;
+	border: 1px solid var(--line);
+	border-radius: 3px;
+	background: var(--paper);
+	color: var(--ink);
+	overflow-y: auto;
+}
+.confirm-dialog::backdrop {
+	background: rgb(32 37 43 / 35%);
+}
+.confirm-dialog > p {
+	margin-top: 14px;
+	font-size: 13px;
+	color: var(--muted);
+}
+.confirm-dialog > .form-error {
+	color: var(--error);
+}
+.confirm-actions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 12px;
+	margin-top: 26px;
+}
+.button-danger {
+	background: var(--error);
+	border-color: var(--error);
+	color: var(--paper);
+}
+.button-danger:hover:not(:disabled) {
+	background: #80342b;
+	border-color: #80342b;
+}
 .conversation-link {
 	display: flex;
 	justify-content: space-between;

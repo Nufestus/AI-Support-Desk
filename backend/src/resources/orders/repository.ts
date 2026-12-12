@@ -4,6 +4,25 @@ import { createOrderSchema, updateOrderSchema } from './schema'
 import AppError from '../../common/appError'
 
 export const orderRepository = {
+	async getForAssistant(ownerId: string, orderNumber?: number) {
+		const orders = await prisma.order.findMany({
+			where: { ownerId, ...(orderNumber === undefined ? {} : { orderNumber }) },
+			orderBy: [{ dateCreated: { sort: 'desc', nulls: 'last' } }, { orderNumber: 'desc' }],
+			take: orderNumber === undefined ? 3 : 1,
+			select: {
+				orderNumber: true,
+				status: true,
+				trackingNumber: true,
+				price: true,
+				dateCreated: true,
+				dateUpdated: true,
+				contents: { select: { name: true, quantity: true }, take: 20 },
+				_count: { select: { contents: true } },
+			},
+		})
+		return orders.map(({ _count, ...order }) => ({ ...order, itemCount: _count.contents }))
+	},
+
 	async getByNumber(orderNumber: string, ownerId: string) {
 		return await prisma.order.findUnique({
 			where: { orderNumber: Number(orderNumber), ownerId },

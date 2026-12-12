@@ -19,12 +19,14 @@ export const getConversationByIdSchema = z.object({
 	user: authenticatedUserSchema,
 })
 
+export const deleteConversationSchema = getConversationByIdSchema
+
 export const addMessageSchema = z.object({
 	params: z.object({
 		conversationId: z.string().uuid(),
 	}),
 	body: z.object({
-		role: z.enum(['user', 'assistant']),
+		role: z.literal('user'),
 		content: z.string().trim().min(1).max(1000),
 	}),
 	user: authenticatedUserSchema,

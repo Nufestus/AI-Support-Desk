@@ -1,6 +1,25 @@
-# Document loading, chunking, and in-memory embeddings
+# Retrieval-augmented customer support
 
-The document pipeline reads local Markdown, preserves its structure, and produces bounded pieces. The optional `getIndexedChunks()` entry point also embeds those pieces and caches them in memory. The `rag:chunk` command still loads only the tokenizer. Neither path writes to the database or changes chat behavior.
+The chat pipeline reads local Markdown, caches document embeddings in memory, retrieves relevant policy excerpts, and calls Gemini. The backend adds a bounded chat history and relevant customer-owned orders, then saves the customer's question and generated answer together. The `rag:chunk` command remains a tokenizer-only inspection tool.
+
+## Gemini setup and chat flow
+
+Set `GEMINI_API_KEY` in the root `.env` or `backend/.env`. Local startup loads the root file first and the backend file second. Docker also reads both, with explicit database and port settings taking precedence. Keep the key server-side; neither the frontend build nor API responses receive it. `GEMINI_MODEL` defaults to `gemini-3.1-flash-lite`, listed on Google's free API tier. Project quota and billing settings still apply. [Gemini model details](https://aistudio.google.com/docs/models/gemini-3.1-flash-lite)
+
+The request proceeds through these steps:
+
+1. Authenticate the session and verify conversation ownership. Reject client-supplied assistant or system messages.
+2. Read at most 12 recent messages from that customer's conversation. Keep at most 6,000 history characters without splitting messages.
+3. For a named order number, fetch that order with the authenticated owner filter. For personal order-list questions, fetch at most three recent owned orders and 20 items per order, including the total item-record count. General policy questions do not fetch orders. Profile information, passwords, session tokens, and other customers' records are not sent to Gemini.
+4. Refresh the folder-backed index, reusing unchanged document embeddings. Embed the question locally, compute cosine similarity against the vectors, and select at most four chunks scoring at least 0.25. This cutoff is a relevance heuristic, not a confidence guarantee. A short follow-up can include the last customer question when both fit MiniLM's 256-token budget.
+5. Call Gemini's `generateContent` REST endpoint using Node's native `fetch`, with the key in a request header. Send the question, selected excerpt text, bounded history, and relevant orders. Embedding arrays, source identifiers, similarity scores, and the complete policy collection are not sent. A system instruction treats supplied text as data, requests direct grounded answers without document references, and states that the assistant cannot perform order or payment actions.
+6. Accept only completed, nonempty text answers. Ignore thought parts and remove citation markers or reference footers. Save the question and reply in one database transaction so a failed provider call leaves no orphan message. Explicit timestamps preserve question-before-answer ordering after reload.
+
+The frontend calls `POST /api/ai-chat/conversation/:conversationId/messages` with `{ "role": "user", "content": "What is the refund policy?" }`. Success returns HTTP 201 with `{ "messages": [userMessage, assistantMessage] }`. Both messages appear in the transcript. Document names, references, and retrieval metadata remain internal. Reference footers in older saved assistant messages are stripped when reading history and before sending history back to Gemini. Customer messages are preserved. While waiting, the composer shows a reply status. Failed requests keep the draft for retry.
+
+Missing keys, quota limits, model availability, blocked answers, network errors, and the 30-second Gemini timeout have safe user-facing errors. Raw provider bodies and keys are not exposed. One generation per customer can run at a time within this process; concurrent requests receive 409. Gemini calls are not automatically retried. The reverse-proxy timeout allows time for the first local model load.
+
+`retrieval.ts` implements cosine ranking, `generation.ts` builds the Gemini request and validates the response, and `rag.service.ts` joins the steps and prepares the customer answer. Chat access, relevant order selection, and persistence live in the existing chat and order resource modules.
 
 The seven files in `backend/knowledge-base/` describe **Relay Market, a fictional shop**. They are sample source material, not operational promises about a real merchant. The policies distinguish editing an order record from charging money, shipping goods, or issuing a refund. The app has no integrated payment gateway or carrier. Replace these documents with verified company policies before using them for real customer support.
 
@@ -21,6 +40,10 @@ The backend Docker image includes the folder. Docker Compose additionally mounts
 - `chunking.ts`: recursive splitting, token checks, packing, and overlap.
 - `embedding.ts`: lazily initialized MiniLM embedding model, reused across calls.
 - `indexing.ts`: file-content hashes and the process-local embedding cache.
+- `retrieval.ts`: question embeddings, cosine similarity, and top-four excerpt selection.
+- `generation.ts`: Gemini configuration, grounded request construction, and safe response handling.
+- `rag.service.ts`: bounded history and retrieval-to-generation orchestration.
+- `responses.ts`: keeps internal policy references out of customer answers and old history.
 - `../../scripts/chunkDocuments.ts`: terminal inspection command.
 - `../../../tests/rag.test.ts`: real-tokenizer tests and source-preservation checks.
 - `../../../tests/ragIndexing.test.ts`: unchanged, edited, added, removed, and empty files; concurrent refreshes and failed rebuilds.
@@ -132,11 +155,11 @@ Every later call reads the files again and compares their content hashes. Identi
 
 Concurrent callers share one refresh promise. A file replaces its previous cached entry only after all of its embeddings succeed. Failed refreshes reject the call and can be retried; they do not return stale results or save a partially embedded file. Files are checked when `getIndexedChunks()` is called, with no timer or background watcher. Edits made during a refresh are picked up by a subsequent call.
 
-The model is initialized only when the first nonempty chunk needs embedding. It uses the existing MiniLM model with CPU inference, `q8` weights, mean pooling, and normalization. The first run needs network access for model assets unless they are already cached on disk by Transformers.js. The model instance stays loaded for subsequent calls, and initialization failures can be retried.
+The model is initialized only when the first nonempty chunk needs embedding. It uses MiniLM with CPU inference, `q8` weights, mean pooling, and normalization. The first run needs network access for model assets unless cached on disk by Transformers.js. Docker stores those assets in `model_cache` at `/app/.cache/transformers`, configured through `TRANSFORMERS_CACHE`. Its Debian-based Node image supports ONNX Runtime's native libraries. The model instance stays loaded for later calls, and initialization failures can be retried.
 
 **Document vectors live only in this Node process.** A restart clears them and requires rebuilding the index. Separate backend instances have separate caches. The Transformers.js disk cache holds model assets, not your document embeddings. Treat returned chunks and vectors as read-only so callers do not modify the cached data.
 
-Each refresh reads and hashes the source corpus. Unchanged files require no inference; changed files additionally incur chunking and one embedding call per generated chunk. Memory includes source text during loading, cached chunk text and metadata, and the vectors themselves. No external cache, vector storage, retrieval, or chat integration is included.
+Each refresh reads and hashes the source corpus. Unchanged files require no inference; changed files additionally incur chunking and one embedding call per generated chunk. Searching takes `O(number of chunks × embedding dimensions)` plus sorting. Memory includes source text during loading, cached chunk text and metadata, and the vectors themselves. This small knowledge base uses exact in-memory search; there is no separate vector database or Redis service.
 
 Run the cache tests without downloading model weights:
 
@@ -146,6 +169,6 @@ npx vitest run tests/ragIndexing.test.ts tests/ragEmbedding.test.ts
 
 The cache tests use the real tokenizer and chunker with mocked embedding inference. The model tests mock the Transformers.js pipeline so they can check initialization and failure behavior independently.
 
-Future retrieval can search these returned vectors or persist them in a vector store. Retain the document ID, chunk index, original text, heading path, and offsets with each vector.
+For larger deployments, the vectors and metadata can later move to a shared vector store. The cache and in-flight request guard are per process. Retrieval quality, multilingual matching, and generated answers still need evaluation against real company questions. The initial policy files are fictional examples; replace them with the documents you want the assistant to use.
 
 Model and API references: [MiniLM model card](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2), [Transformers.js tokenizers](https://huggingface.co/docs/transformers.js/api/tokenizers).

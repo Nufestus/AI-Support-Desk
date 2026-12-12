@@ -1,7 +1,7 @@
 import { pipeline, type FeatureExtractionPipeline } from '@huggingface/transformers'
 import { beforeEach, expect, test, vi } from 'vitest'
 
-vi.mock('@huggingface/transformers', () => ({ pipeline: vi.fn() }))
+vi.mock('@huggingface/transformers', () => ({ pipeline: vi.fn(), env: { cacheDir: '/tmp' } }))
 
 let embed: typeof import('../src/services/rag/embedding').embed
 const extract = vi.fn()

@@ -12,6 +12,21 @@ const createResponse = () => ({
 })
 
 describe('Error handler', () => {
+	test('exposes only explicitly public service errors', () => {
+		const response = createResponse()
+		errorHandler(
+			new AppError(503, 'Gemini is temporarily unavailable.', true),
+			request,
+			response as unknown as Response,
+			vi.fn(),
+		)
+		expect(response.status).toHaveBeenCalledWith(503)
+		expect(response.json).toHaveBeenCalledWith({ error: 'Gemini is temporarily unavailable.' })
+		const privateResponse = createResponse()
+		errorHandler(new AppError(500, 'database password'), request, privateResponse as unknown as Response, vi.fn())
+		expect(privateResponse.json).toHaveBeenCalledWith({ error: 'internal server error' })
+	})
+
 	test('returns the public message for an expected error', () => {
 		const response = createResponse()
 		errorHandler(

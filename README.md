@@ -4,7 +4,7 @@
 
 AI Support Desk is a full-stack customer support application for viewing orders and managing support conversations. The interface is branded **Relay**. The goal is to bring order information and an AI-powered support assistant into one place, so customers can find answers without switching between separate tools.
 
-The current implementation includes account authentication, order management, and persistent conversation history. **AI-generated responses are not implemented yet:** the chat currently saves and displays messages, but does not call an AI model or automatically answer questions.
+The current implementation includes account authentication, order management, and persistent conversations with Gemini responses. The assistant retrieves relevant policy excerpts from local Markdown documents and combines them with recent chat history and relevant orders belonging to the signed-in customer.
 
 ## Current Features
 
@@ -12,14 +12,14 @@ The current implementation includes account authentication, order management, an
 - **Orders dashboard:** Browse orders with search, status and date filters, and pagination.
 - **Order management:** Create orders with item names, quantities, and a total. Open an order and choose **Edit order** to change its items, total, status, or tracking number.
 - **Order API:** Create, retrieve, update, and delete orders belonging to the authenticated user.
-- **Support conversations:** Create conversations, switch between previous conversations, and save messages. The backend also supports deleting individual messages.
+- **Support conversations:** Create conversations, switch between saved conversations, save messages, and delete conversations from history after confirmation. Deleting a conversation also removes its messages. The backend also supports deleting individual messages.
+- **RAG answers:** Load policy files from `backend/knowledge-base/`, cache their MiniLM embeddings in memory, retrieve matching excerpts, and generate plain customer answers. Internal document references stay on the backend.
+- **Customer context:** Use at most 12 recent messages and fetch only a requested order or up to three recent customer-owned orders when needed. General policy questions do not send order records.
 - **Profile overview:** Display the authenticated user's name and email.
 - **Access control:** Order and conversation endpoints scope access to the signed-in user.
 
 ## What Is Still Unfinished
 
-- Connecting an AI provider to generate assistant responses.
-- Giving the assistant access to relevant order information when answering questions.
 - Profile editing, password changes, and shipping-address management.
 - Completing and validating the full customer support workflow.
 
@@ -36,6 +36,7 @@ Features, database models, and API behavior may change as development continues.
 | Authentication | Cookie-based sessions, scrypt password hashing |
 | Infrastructure | Docker, Docker Compose, Nginx |
 | Backend tests | Vitest, Supertest |
+| AI | Local MiniLM embeddings, in-memory cosine similarity search, Gemini Developer API |
 
 ## How It Fits Together
 
@@ -58,7 +59,8 @@ AI-SupportDesk/
 │   ├── src/
 │   │   ├── resources/        # Authentication, orders, and chat endpoints
 │   │   ├── middlewares/      # Authentication, security, and error handling
-│   │   └── services/         # Database, passwords, and sessions
+│   │   └── services/         # Database, sessions, and the RAG pipeline
+│   ├── knowledge-base/       # Markdown policy documents supplied as files
 │   ├── prisma/               # Database schema and migrations
 │   └── tests/                # API tests
 ├── nginx/                    # Reverse proxy configuration
@@ -76,7 +78,7 @@ Requires Docker with Docker Compose. Make is optional.
    cp .env.example .env
    ```
 
-2. Set your PostgreSQL credentials in `.env`. Keep `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` consistent with `DATABASE_URL`. For the Compose network, the database host is `postgres`.
+2. Set your PostgreSQL credentials in `.env`. Keep `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` consistent with `DATABASE_URL`. For the Compose network, the database host is `postgres`. Set `GEMINI_API_KEY` in this file or `backend/.env`; keep it server-side. `GEMINI_MODEL` defaults to `gemini-3.1-flash-lite`.
 
 3. Build and start the application:
 
@@ -87,6 +89,10 @@ Requires Docker with Docker Compose. Make is optional.
 4. Open **http://localhost:8080** and register an account.
 
 The API is available through `http://localhost:8080/api/...` and directly at `http://localhost:8000/api/...`. The backend health check is `GET http://localhost:8000/`.
+
+For AI replies, add UTF-8 Markdown documents to `backend/knowledge-base/`. The first question loads the local embedding model; later questions reuse document vectors until a file changes. Model assets persist in a Docker volume, while document vectors stay in process memory. Gemini's free tier has project quotas; quota and connection errors appear in chat and leave the draft available for retry. [Model and free-tier details](https://aistudio.google.com/docs/models/gemini-3.1-flash-lite)
+
+If another project uses port 8080, set `NGINX_PORT` to a free port and include that URL in `CORS_ORIGINS` before starting this stack. See the [RAG implementation guide](backend/src/services/rag/README.md) for the request flow and API contract.
 
 Useful commands:
 
@@ -138,6 +144,8 @@ The Compose database does not publish a host port by default. Running the backen
 | `/api/ai-chat` | Authenticated conversation history and message persistence |
 
 Authentication uses an HttpOnly, SameSite=Lax session cookie. Passwords are hashed with scrypt, and session tokens are stored as hashes. Browser requests include credentials; allowed origins are configured through `CORS_ORIGINS`. Set `COOKIE_SECURE=true` when serving over HTTPS.
+
+`DELETE /api/ai-chat/conversation/:conversationId` deletes an owned conversation and its messages, returning `204`. Missing conversations and conversations owned by another user return `404`.
 
 ### Creating and editing orders
 

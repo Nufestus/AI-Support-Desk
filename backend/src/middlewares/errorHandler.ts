@@ -21,8 +21,9 @@ const errorHandler = (err: unknown, req: Request, res: Response, next: NextFunct
 		logger.error({ err }, `${req.method} ${req.originalUrl} failed`)
 	}
 
+	const publicServiceError = err instanceof AppError && err.expose
 	const message =
-		status >= 500
+		status >= 500 && !publicServiceError
 			? 'internal server error'
 			: err instanceof AppError
 				? err.message

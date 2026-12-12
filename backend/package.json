@@ -7,8 +7,8 @@
   },
   "scripts": {
     "dev": "docker compose -f ../docker-compose.yml -f ../docker-compose.dev.yml up --build --attach backend nginx",
-    "dev:local": "tsx watch --env-file-if-exists=.env src/server.ts | pino-pretty",
-    "start": "node --env-file-if-exists=.env dist/server.js",
+    "dev:local": "tsx watch --env-file-if-exists=../.env --env-file-if-exists=.env src/server.ts | pino-pretty",
+    "start": "node --env-file-if-exists=../.env --env-file-if-exists=.env dist/server.js",
     "test": "vitest run",
     "test:watch": "vitest",
     "test-coverage": "vitest run --coverage",

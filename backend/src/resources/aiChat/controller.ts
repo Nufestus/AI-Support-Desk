@@ -3,6 +3,7 @@ import AppError from '../../common/appError'
 import { chatRepository } from './repository'
 import { chatService } from './service'
 import * as zd from './schema'
+import { removePolicyReferences } from '../../services/rag/responses'
 
 export const aiChatController = {
 	async newConversation(req: Request, res: Response, next: NextFunction) {
@@ -58,7 +59,36 @@ export const aiChatController = {
 				throw new AppError(404, 'Conversation not found')
 			}
 
-			res.status(200).json(conversation)
+			res.status(200).json({
+				...conversation,
+				messages: conversation.messages.map((message) => ({
+					...message,
+					content: message.role === 'assistant' ? removePolicyReferences(message.content) : message.content,
+				})),
+			})
+		} catch (error) {
+			next(error)
+		}
+	},
+
+	async deleteConversation(req: Request, res: Response, next: NextFunction) {
+		try {
+			const result = zd.deleteConversationSchema.safeParse({ params: req.params, user: req.user })
+
+			if (!result.success) {
+				throw new AppError(400, 'Invalid request parameters')
+			}
+
+			const deleted = await chatRepository.deleteConversation(
+				result.data.params.conversationId,
+				result.data.user.id,
+			)
+
+			if (!deleted.count) {
+				throw new AppError(404, 'Conversation not found')
+			}
+
+			res.status(204).send()
 		} catch (error) {
 			next(error)
 		}
@@ -75,11 +105,9 @@ export const aiChatController = {
 			const userId = result.data.user.id
 			const conversationId = result.data.params.conversationId
 
-			await chatService.checkUserAccessToConversation(conversationId, userId)
+			const reply = await chatService.sendMessage(conversationId, userId, result.data.body.content)
 
-			const message = await chatRepository.addMessageToConversation(conversationId, userId, result.data.body)
-
-			res.status(201).json(message)
+			res.status(201).json(reply)
 		} catch (error) {
 			next(error)
 		}

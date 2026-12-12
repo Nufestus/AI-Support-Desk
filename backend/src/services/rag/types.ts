@@ -26,6 +26,27 @@ export interface IndexedChunk extends Chunk {
 	embedding: number[]
 }
 
+export interface RetrievedChunk {
+	chunk: IndexedChunk
+	score: number
+}
+
+export interface ChatHistoryMessage {
+	role: string
+	content: string
+}
+
+export interface SupportOrder {
+	orderNumber: number
+	status: string | null
+	trackingNumber: string | null
+	price: number | null
+	dateCreated: Date | null
+	dateUpdated: Date | null
+	contents: { name: string; quantity: number }[]
+	itemCount: number
+}
+
 export interface TextTokenizer {
 	inputLimit: number
 	countTokens(text: string, addSpecialTokens?: boolean): number

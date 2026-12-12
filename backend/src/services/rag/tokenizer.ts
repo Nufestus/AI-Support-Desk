@@ -1,9 +1,11 @@
-import { AutoTokenizer } from '@huggingface/transformers'
+import { AutoTokenizer, env } from '@huggingface/transformers'
 import type { TextTokenizer } from './types'
 
 export const TOKENIZER_MODEL = 'Xenova/all-MiniLM-L6-v2'
 // The tokenizer advertises 512 positions, but this sentence embedding model uses 256.
 export const MODEL_INPUT_LIMIT = 256
+
+if (process.env.TRANSFORMERS_CACHE) env.cacheDir = process.env.TRANSFORMERS_CACHE
 
 let tokenizerPromise: Promise<TextTokenizer> | undefined
 
